@@ -1,4 +1,4 @@
-From f4a03ed082a37e64a7a68af3cf08de52acf60239 Mon Sep 17 00:00:00 2001
+From fd6921e2f8d84e338534488d6d4818a775c9716a Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:58:45 +0800
 Subject: [PATCH] Add per-origin deterministic Canvas 2D and ClientRects noise
@@ -11,7 +11,7 @@ Subject: [PATCH] Add per-origin deterministic Canvas 2D and ClientRects noise
  3 files changed, 76 insertions(+), 3 deletions(-)
 
 diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
-index 19f2e8bf67..d2b78c0f99 100644
+index 1a2dc9d32d..5cd604f095 100644
 --- a/third_party/blink/renderer/core/dom/element.cc
 +++ b/third_party/blink/renderer/core/dom/element.cc
 @@ -25,6 +25,9 @@
@@ -24,7 +24,7 @@ index 19f2e8bf67..d2b78c0f99 100644
  
  #include <algorithm>
  #include <bitset>
-@@ -3569,7 +3572,21 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
+@@ -3578,7 +3581,21 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
  DOMRect* Element::GetBoundingClientRect() {
    GetDocument().UpdateStyleAndLayoutForNode(this,
                                              DocumentUpdateReason::kJavaScript);
@@ -48,7 +48,7 @@ index 19f2e8bf67..d2b78c0f99 100644
  
  DOMRect* Element::GetBoundingClientRectForBinding() {
 diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-index 5d9d963d79..9ddedf017e 100644
+index 09c4ad490c..e7e4337393 100644
 --- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 +++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 @@ -26,6 +26,12 @@
@@ -64,7 +64,7 @@ index 5d9d963d79..9ddedf017e 100644
  
  #include <math.h>
  
-@@ -1438,8 +1444,40 @@ String HTMLCanvasElement::ToDataURLInternal(
+@@ -1479,8 +1485,40 @@ String HTMLCanvasElement::ToDataURLInternal(
  
    scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
    if (image_bitmap) {
@@ -108,7 +108,7 @@ index 5d9d963d79..9ddedf017e 100644
        return String("data:,");
  
 diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-index eaa71b910d..5bbe91a157 100644
+index 95fa446219..3ee420662b 100644
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 @@ -3,6 +3,9 @@
@@ -121,7 +121,7 @@ index eaa71b910d..5bbe91a157 100644
  
  #include <inttypes.h>
  
-@@ -930,6 +933,21 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
+@@ -1512,6 +1515,21 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
          snapshot->PaintImageForCurrentFrame().readPixels(
              image_data_pixmap.info(), image_data_pixmap.writable_addr(),
              image_data_pixmap.rowBytes(), sx, sy);

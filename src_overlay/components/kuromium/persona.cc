@@ -30,8 +30,8 @@ namespace kuromium {
 namespace {
 
 // Must equal CHROMIUM_VERSION.
-constexpr char kDefaultMajorVersion[] = "158";
-constexpr char kDefaultFullVersion[] = "158.0.8127.88";
+constexpr char kDefaultMajorVersion[] = "159";
+constexpr char kDefaultFullVersion[] = "159.0.8154.34";
 constexpr char kWindowsBuild[] = "26100";  // 24H2/25H2 share UA-CH 19.0.0
 constexpr char kPersonaRootsFile[] = ".kuromium-persona.json";
 

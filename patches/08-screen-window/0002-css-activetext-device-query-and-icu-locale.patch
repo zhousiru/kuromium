@@ -1,4 +1,4 @@
-From 67d0b691b86d29d3e0d66828589d4075fb057c3c Mon Sep 17 00:00:00 2001
+From 23b4eff02c7df2fe9f4fc2a5f5ef33e9277308d8 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:35:19 +0800
 Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
@@ -92,7 +92,7 @@ index 086d2a505a..d6b1a1be2a 100644
        frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
    int device_height = screen_info.rect.height();
 diff --git a/third_party/blink/renderer/core/layout/layout_theme.cc b/third_party/blink/renderer/core/layout/layout_theme.cc
-index 253df40084..c09cb1b795 100644
+index eba830ed03..4ff91fdd0b 100644
 --- a/third_party/blink/renderer/core/layout/layout_theme.cc
 +++ b/third_party/blink/renderer/core/layout/layout_theme.cc
 @@ -20,6 +20,8 @@
@@ -102,9 +102,9 @@ index 253df40084..c09cb1b795 100644
 +#include "components/kuromium/shared_state.h"
 +#include "components/kuromium/windows_catalog.h"
  
+ #include "base/no_destructor.h"
  #include "build/build_config.h"
- #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
-@@ -632,6 +634,18 @@ base::TimeDelta LayoutTheme::CaretBlinkInterval() const {
+@@ -633,6 +635,18 @@ base::TimeDelta LayoutTheme::CaretBlinkInterval() const {
  
  Color LayoutTheme::SystemColor(CSSValueID css_value_id,
                                 const ColorThemeInfo& theme_info) const {
@@ -123,9 +123,9 @@ index 253df40084..c09cb1b795 100644
    if (theme_info.color_provider && !WebTestSupport::IsRunningWebTest()) {
      return SystemColorFromColorProvider(css_value_id, theme_info);
    }
-@@ -653,8 +667,15 @@ Color LayoutTheme::DefaultSystemColor(CSSValueID css_value_id,
+@@ -663,8 +677,15 @@ Color LayoutTheme::DefaultSystemColor(CSSValueID css_value_id,
        return RuntimeEnabledFeatures::CSSAccentColorKeywordEnabled()
-                  ? GetAccentColorText(theme_info)
+                  ? GetAccentColorText(GetAccentColorOrDefault(theme_info))
                   : Color();
 -    case CSSValueID::kActivetext:
 +    case CSSValueID::kActivetext: {
@@ -140,7 +140,7 @@ index 253df40084..c09cb1b795 100644
      case CSSValueID::kButtonborder:
      // The following system colors were deprecated to default to ButtonBorder.
      case CSSValueID::kActiveborder:
-@@ -787,10 +808,17 @@ Color LayoutTheme::SystemColorFromColorProvider(
+@@ -797,10 +818,17 @@ Color LayoutTheme::SystemColorFromColorProvider(
    const ui::ColorProvider* color_provider = theme_info.color_provider;
    SkColor system_theme_color;
    switch (css_value_id) {

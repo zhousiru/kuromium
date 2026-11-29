@@ -1,4 +1,4 @@
-From ec4aed5d307dd1ce729ed96a953e36f3ee0756a1 Mon Sep 17 00:00:00 2001
+From b02cda6f22b2e1ee88e4ef3e0082056c13da03d3 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sun, 29 Nov 2026 01:13:21 +0800
 Subject: [PATCH] Add unified IPv4-only DNS and IPv6 literal suppression (Wave
@@ -24,7 +24,7 @@ index 5f416202e1..c480dc51a5 100644
    public_deps = [
      ":dns_client",
 diff --git a/net/dns/host_resolver_manager.cc b/net/dns/host_resolver_manager.cc
-index ab286b869b..6947427eab 100644
+index f848fce787..23522ad1de 100644
 --- a/net/dns/host_resolver_manager.cc
 +++ b/net/dns/host_resolver_manager.cc
 @@ -3,6 +3,7 @@
@@ -35,7 +35,7 @@ index ab286b869b..6947427eab 100644
  
  #include <algorithm>
  #include <cmath>
-@@ -832,7 +833,10 @@ void HostResolverManager::InitializeJobKeyAndIPAddress(
+@@ -834,7 +835,10 @@ void HostResolverManager::InitializeJobKeyAndIPAddress(
    // resolution based on a probe. Prior logic ensures that this is an automatic
    // query, so the code requesting the resolution should be amenable to
    // receiving an IPv6 resolution.
@@ -47,7 +47,7 @@ index ab286b869b..6947427eab 100644
        !ipv6_reachability_override_ &&
        // TODO(crbug.com/519138300): Until we support non-default network
        // IPv6 connectivity checks, always assume IPv6 connectivity.
-@@ -909,6 +913,11 @@ HostCache::Entry HostResolverManager::ResolveLocally(
+@@ -911,6 +915,11 @@ HostCache::Entry HostResolverManager::ResolveLocally(
    }
  
    if (ip_address.IsValid()) {

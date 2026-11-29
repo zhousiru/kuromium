@@ -1,4 +1,4 @@
-From 5f2042501b46e5c3f64e049c6c76eecc728b00a2 Mon Sep 17 00:00:00 2001
+From f7775ed227b2c6081f43b9e0353a7c390013dd52 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:52:06 +0800
 Subject: [PATCH] Wire components/kuromium GN deps, memfd IPC, and CLI scrubber
@@ -15,7 +15,7 @@ Subject: [PATCH] Wire components/kuromium GN deps, memfd IPC, and CLI scrubber
  8 files changed, 52 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 06bfcf5a90..abd9f66af0 100644
+index e7bfa73b4d..c4417d6575 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -313,6 +313,7 @@ if (!is_android && !is_mac) {
@@ -27,7 +27,7 @@ index 06bfcf5a90..abd9f66af0 100644
          # For the sampling profiler.
          "//chrome/common/profiler",
 diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
-index 33a3b3844a..a373f46996 100644
+index f63756bb09..d40439d277 100644
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
 @@ -3,6 +3,7 @@
@@ -38,7 +38,7 @@ index 33a3b3844a..a373f46996 100644
  
  #include <stddef.h>
  
-@@ -1230,6 +1231,9 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+@@ -1246,6 +1247,9 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
  
  #if !defined(BUILDING_CHROME_RENDERER)
    const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
@@ -49,19 +49,19 @@ index 33a3b3844a..a373f46996 100644
    if (is_browser) {
      CHECK(!command_line.HasSwitch(switches::kChildModuleVersion));
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index f0f529901a..4033142f02 100644
+index 668ab11f76..7551be0721 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -306,6 +306,7 @@ source_set("chrome_content_browser_client") {
+@@ -303,6 +303,7 @@ source_set("chrome_content_browser_client") {
    public = [ "chrome_content_browser_client.h" ]
-   deps = [
+   public_deps = [
      ":startup_data",
 +    "//components/kuromium",
      "//base",
      "//chrome/common:mojo_bindings",
      "//components/file_access",
-@@ -1320,6 +1321,7 @@ source_set("core") {
-     "//components/dom_distiller/content/common/mojom",
+@@ -1316,6 +1317,7 @@ source_set("core") {
+     "//components/device_event_log",
      "//components/embedder_support",
      "//components/embedder_support:content_settings",
 +    "//components/kuromium",
@@ -69,7 +69,7 @@ index f0f529901a..4033142f02 100644
      "//components/enterprise/connectors:mojom",
      "//components/enterprise/data_controls/content/browser",
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba..d45cfa8920 100644
+index 66fc9124dd..c50dd05604 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -3,6 +3,8 @@
@@ -81,7 +81,7 @@ index 565bd580ba..d45cfa8920 100644
  
  #include <algorithm>
  #include <iterator>
-@@ -1878,6 +1880,8 @@ bool ChromeContentBrowserClient::AllowGpuLaunchRetryOnIOThread() {
+@@ -1867,6 +1869,8 @@ bool ChromeContentBrowserClient::AllowGpuLaunchRetryOnIOThread() {
  
  void ChromeContentBrowserClient::RenderProcessWillLaunch(
      content::RenderProcessHost* host) {
@@ -90,7 +90,7 @@ index 565bd580ba..d45cfa8920 100644
    Profile* profile = Profile::FromBrowserContext(host->GetBrowserContext());
  
    WebRtcLoggingController::AttachToRenderProcessHost(host);
-@@ -3377,6 +3381,10 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
+@@ -3374,6 +3378,10 @@ base::i18n::LanguageTag ChromeContentBrowserClient::GetApplicationLocale() {
  
  std::string ChromeContentBrowserClient::GetAcceptLangs(
      content::BrowserContext* context) {
@@ -101,7 +101,7 @@ index 565bd580ba..d45cfa8920 100644
    Profile* profile = Profile::FromBrowserContext(context);
    return profile->GetPrefs()->GetString(language::prefs::kAcceptLanguages);
  }
-@@ -5066,6 +5074,36 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+@@ -5077,6 +5085,36 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
      parts->OverrideWebPreferences(web_contents, main_frame_site, web_prefs);
    }
  
@@ -138,7 +138,7 @@ index 565bd580ba..d45cfa8920 100644
    web_prefs->prefers_default_scrollbar_styles =
        prefs->GetBoolean(prefs::kPrefersDefaultScrollbarStyles);
  
-@@ -5403,6 +5441,10 @@ void ChromeContentBrowserClient::GetAdditionalMappedFilesForChildProcess(
+@@ -5414,6 +5452,10 @@ void ChromeContentBrowserClient::GetAdditionalMappedFilesForChildProcess(
    if (crash_signal_fd >= 0) {
      mappings->Share(kCrashDumpSignal, crash_signal_fd);
    }
@@ -162,10 +162,10 @@ index 4fcfc8913e..120a3ddd09 100644
      "//net",
      "//third_party/blink/public/common:headers",
 diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
-index 232d1c239d..c4ae7407ef 100644
+index ca7a5e6f1a..21e5a46b87 100644
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -3942,7 +3942,6 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(
+@@ -3967,7 +3967,6 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(
        switches::kDisableV8IdleTasks,
        switches::kDisableVideoCaptureUseGpuMemoryBuffer,
        switches::kDomAutomationController,
@@ -174,7 +174,7 @@ index 232d1c239d..c4ae7407ef 100644
        switches::kEnableExperimentalWebPlatformFeatures,
        switches::kEnableBlinkTestFeatures,
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index a96e9c9df2..0602e6b8d3 100644
+index bf9c2c4b64..e9483e7560 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -411,6 +411,7 @@ component("core") {
@@ -186,7 +186,7 @@ index a96e9c9df2..0602e6b8d3 100644
      "//components/performance_manager/public/mojom:mojom_blink",
      "//components/shared_highlighting/core/common",
 diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
-index 9b0b898bde..4bc2c1d097 100644
+index e671a88d34..b161c9facb 100644
 --- a/third_party/blink/renderer/modules/BUILD.gn
 +++ b/third_party/blink/renderer/modules/BUILD.gn
 @@ -207,6 +207,7 @@ component("modules") {

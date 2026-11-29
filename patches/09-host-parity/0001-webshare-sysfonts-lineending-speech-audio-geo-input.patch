@@ -1,4 +1,4 @@
-From f31bab8e261a9b7aa5f7c4af1fff7e31a4089028 Mon Sep 17 00:00:00 2001
+From 0e43d36cc56bba4e23dfb38cf816a52430e83e75 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:54:44 +0800
 Subject: [PATCH] Add host-parity wave 2: WebShare, CSS2/system-ui fonts, Blob
@@ -21,7 +21,7 @@ Subject: [PATCH] Add host-parity wave 2: WebShare, CSS2/system-ui fonts, Blob
  12 files changed, 298 insertions(+), 22 deletions(-)
 
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index b2e8d01379..b732f1822a 100644
+index a769abea2a..5aa8ef4cf2 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
 @@ -3,6 +3,7 @@
@@ -73,7 +73,7 @@ index 3bd2725762..552f5f324f 100644
      "//components/metrics",
      "//components/performance_manager/public/mojom",
 diff --git a/content/child/runtime_features.cc b/content/child/runtime_features.cc
-index 6a3c4650a0..ef5055a5cc 100644
+index f801a3361d..70afa76c50 100644
 --- a/content/child/runtime_features.cc
 +++ b/content/child/runtime_features.cc
 @@ -3,6 +3,7 @@
@@ -84,7 +84,7 @@ index 6a3c4650a0..ef5055a5cc 100644
  
  #include <string>
  #include <vector>
-@@ -605,6 +606,19 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
+@@ -628,6 +629,19 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
      WebRuntimeFeatures::EnableXSLT(value == "true");
    }
  
@@ -290,7 +290,7 @@ index 383ae4ec2d..2e7a8c70b9 100644
      case CSSValueID::kWebkitMiniControl:
      case CSSValueID::kWebkitSmallControl:
 diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
-index 02e446882b..82c8f7df87 100644
+index 0ea57d4691..caafaf93e2 100644
 --- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
 +++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
 @@ -1498,14 +1498,41 @@ void MediaDevices::DevicesEnumerated(
@@ -341,7 +341,7 @@ index 02e446882b..82c8f7df87 100644
    }
    ReportCompletedEnumerateDevices(result_contains_nonempty_input_device_ids);
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index d7eaa5d0a8..722a5b9f9b 100644
+index e9328283c8..975ca898e3 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -45,7 +45,11 @@
@@ -356,7 +356,7 @@ index d7eaa5d0a8..722a5b9f9b 100644
  
  namespace blink {
  
-@@ -273,6 +277,33 @@ void SpeechSynthesis::StartSpeakingImmediately() {
+@@ -271,6 +275,33 @@ void SpeechSynthesis::StartSpeakingImmediately() {
    utterance->SetStartTime(millis / 1000.0);
    is_paused_ = false;
  
@@ -391,7 +391,7 @@ index d7eaa5d0a8..722a5b9f9b 100644
      utterance->Start(this);
  }
 diff --git a/third_party/blink/renderer/modules/webaudio/audio_context.cc b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-index 1b7598ba43..cd3c8413d1 100644
+index 2640cbbe2d..9debf5e61c 100644
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
 @@ -3,6 +3,7 @@
@@ -402,7 +402,7 @@ index 1b7598ba43..cd3c8413d1 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -460,6 +461,13 @@ AudioContext* AudioContext::Create(ExecutionContext* context,
+@@ -464,6 +465,13 @@ AudioContext* AudioContext::Create(ExecutionContext* context,
    std::optional<float> sample_rate;
    if (context_options->hasSampleRate()) {
      sample_rate = context_options->sampleRate();
@@ -416,7 +416,7 @@ index 1b7598ba43..cd3c8413d1 100644
    }
  
    std::optional<uint32_t> render_quantum_frames = 128;
-@@ -1307,6 +1315,16 @@ double AudioContext::baseLatency() const {
+@@ -1415,6 +1423,16 @@ double AudioContext::baseLatency() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
    DCHECK(destinationNode());
  
@@ -433,7 +433,7 @@ index 1b7598ba43..cd3c8413d1 100644
    return base_latency_;
  }
  
-@@ -1317,7 +1335,14 @@ double AudioContext::outputLatency() const {
+@@ -1425,7 +1443,14 @@ double AudioContext::outputLatency() const {
    DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
  
    double factor = GetOutputLatencyQuantizingFactor();
@@ -478,7 +478,7 @@ index 1d2302a9c4..716d4565b0 100644
  
  void AudioDestinationNode::ReportDidCreate() {
 diff --git a/third_party/blink/renderer/platform/blob/blob_data.cc b/third_party/blink/renderer/platform/blob/blob_data.cc
-index d645dacdee..7e2cc30363 100644
+index 9efc5b6aad..59621e19b4 100644
 --- a/third_party/blink/renderer/platform/blob/blob_data.cc
 +++ b/third_party/blink/renderer/platform/blob/blob_data.cc
 @@ -29,6 +29,7 @@
@@ -489,7 +489,7 @@ index d645dacdee..7e2cc30363 100644
  
  #include <memory>
  #include <utility>
-@@ -169,14 +170,41 @@ void BlobData::AppendText(const String& text,
+@@ -170,14 +171,41 @@ void BlobData::AppendText(const String& text,
        Utf8Encoding().Encode(text, UnencodableHandling::kNone);
  
    if (do_normalize_line_endings_to_native) {
@@ -534,7 +534,7 @@ index d645dacdee..7e2cc30363 100644
      }
    } else {
 diff --git a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
-index f95d267dfd..7f9bd5e41f 100644
+index 3913c7391f..8309d5cd72 100644
 --- a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
 +++ b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
 @@ -23,6 +23,8 @@
@@ -580,7 +580,7 @@ index f95d267dfd..7f9bd5e41f 100644
    return MutableSystemFontFamily();
  }
  
-@@ -105,6 +127,24 @@ const SimpleFontData* FontCache::PlatformFallbackFontForCharacter(
+@@ -106,6 +128,24 @@ const SimpleFontData* FontCache::PlatformFallbackFontForCharacter(
      }
    }
  

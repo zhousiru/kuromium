@@ -1,4 +1,4 @@
-From 65eca4cc2ae6cdc0665e6ee2ed0044a1d1c8f5b7 Mon Sep 17 00:00:00 2001
+From fbe8c744d6e4c24a5d1517a9cb591f5ec41d707f Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:58:45 +0800
 Subject: [PATCH] Gate Linux host font enumeration in Blink FontCache via
@@ -10,10 +10,10 @@ Subject: [PATCH] Gate Linux host font enumeration in Blink FontCache via
  2 files changed, 14 insertions(+)
 
 diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
-index ec13ed0736..b8a40a475f 100644
+index cab74e32a4..c7c5a48eb1 100644
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
-@@ -1795,6 +1795,11 @@ component("platform") {
+@@ -1787,6 +1787,11 @@ component("platform") {
        "fonts/linux/font_cache_linux.cc",
        "fonts/linux/font_unique_name_lookup_linux.cc",
        "fonts/linux/font_unique_name_lookup_linux.h",
@@ -25,7 +25,7 @@ index ec13ed0736..b8a40a475f 100644
      ]
    }
  
-@@ -1883,6 +1888,7 @@ component("platform") {
+@@ -1875,6 +1880,7 @@ component("platform") {
      "//components/search_engines:search_engine_utils",
      "//components/translate/core/language_detection",
      "//components/viz/client",
@@ -34,7 +34,7 @@ index ec13ed0736..b8a40a475f 100644
      "//components/webrtc:net_address_utils",
      "//crypto",
 diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_party/blink/renderer/platform/fonts/font_cache.cc
-index 07c2f084f9..03edc4b566 100644
+index 36cc5f5ab5..09ab861d9c 100644
 --- a/third_party/blink/renderer/platform/fonts/font_cache.cc
 +++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
 @@ -28,6 +28,8 @@

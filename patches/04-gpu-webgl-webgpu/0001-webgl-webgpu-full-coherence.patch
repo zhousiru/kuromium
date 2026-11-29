@@ -1,4 +1,4 @@
-From 58d1a3e7a1d4ea4a8145a8ae76783f4b040bf9a1 Mon Sep 17 00:00:00 2001
+From 4ddb874455f1c6af7ea0d9f2b7c0f9f3bb32b564 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:58:43 +0800
 Subject: [PATCH] Spoof WebGL1/2 vendor, renderer, full params, extensions,
@@ -10,7 +10,7 @@ Subject: [PATCH] Spoof WebGL1/2 vendor, renderer, full params, extensions,
  2 files changed, 88 insertions(+), 1 deletion(-)
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 1a00418d11..abe3aea674 100644
+index 44aa417551..e14b80b2d2 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -24,6 +24,10 @@
@@ -24,7 +24,7 @@ index 1a00418d11..abe3aea674 100644
  
  #include <inttypes.h>
  
-@@ -4295,6 +4299,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4358,6 +4362,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
@@ -36,7 +36,7 @@ index 1a00418d11..abe3aea674 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_RENDERER)));
        }
-@@ -4304,6 +4313,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4367,6 +4376,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
@@ -48,7 +48,7 @@ index 1a00418d11..abe3aea674 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_VENDOR)));
        }
-@@ -4622,6 +4636,22 @@ WebGLRenderingContextBase::getSupportedExtensions() {
+@@ -4685,6 +4699,22 @@ WebGLRenderingContextBase::getSupportedExtensions() {
      return std::nullopt;
  
    Vector<String> result;
@@ -71,7 +71,7 @@ index 1a00418d11..abe3aea674 100644
  
    for (ExtensionTracker* tracker : extensions_) {
      if (ExtensionSupportedAndAllowed(tracker)) {
-@@ -5452,6 +5482,20 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+@@ -5515,6 +5545,20 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
        return;
      }
      ContextGL()->ReadPixels(x, y, width, height, format, type, data);
@@ -92,7 +92,7 @@ index 1a00418d11..abe3aea674 100644
    }
  }
  
-@@ -8046,6 +8090,29 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+@@ -8134,6 +8178,29 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
      GLenum pname) {
    GLint value = 0;
    if (!isContextLost()) {

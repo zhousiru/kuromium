@@ -1,4 +1,4 @@
-From b4a2e42e807cf3f5ca9a7b6745e498013c437512 Mon Sep 17 00:00:00 2001
+From 71c866a6634410ed93e86832c81ab15f4c0f2d12 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sun, 29 Nov 2026 01:13:20 +0800
 Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
@@ -33,10 +33,10 @@ Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
  24 files changed, 462 insertions(+), 66 deletions(-)
 
 diff --git a/components/permissions/BUILD.gn b/components/permissions/BUILD.gn
-index f4086e03f0..0145bd1547 100644
+index 0ac3930260..02acb3410b 100644
 --- a/components/permissions/BUILD.gn
 +++ b/components/permissions/BUILD.gn
-@@ -133,6 +133,7 @@ source_set("permissions") {
+@@ -136,6 +136,7 @@ source_set("permissions") {
      "switches.h",
    ]
    deps = [
@@ -45,7 +45,7 @@ index f4086e03f0..0145bd1547 100644
      "//components/back_forward_cache",
      "//components/content_settings/browser",
 diff --git a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
-index ddbb3fcf56..d52a5aef02 100644
+index 1eb6d7aa72..f7e76e299d 100644
 --- a/components/permissions/permission_request_manager.cc
 +++ b/components/permissions/permission_request_manager.cc
 @@ -3,6 +3,7 @@
@@ -56,7 +56,7 @@ index ddbb3fcf56..d52a5aef02 100644
  
  #include <algorithm>
  #include <memory>
-@@ -229,7 +230,9 @@ void PermissionRequestManager::AddRequest(
+@@ -231,7 +232,9 @@ void PermissionRequestManager::AddRequest(
      return;
    }
  
@@ -68,7 +68,7 @@ index ddbb3fcf56..d52a5aef02 100644
      return;
    }
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index b732f1822a..270200fcc2 100644
+index 5aa8ef4cf2..ca1b372071 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
 @@ -500,7 +500,14 @@ CreateWebMouseEvent(const std::string& event_type,
@@ -221,10 +221,10 @@ index d6b1a1be2a..c45e73f984 100644
  
  mojom::blink::PreferredContrast MediaValues::CalculatePreferredContrast(
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index e73790302e..a97b96900d 100644
+index 874b7fb711..ee28fa087c 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -1838,6 +1838,10 @@ int LocalDOMWindow::screenX() const {
+@@ -1837,6 +1837,10 @@ int LocalDOMWindow::screenX() const {
      screenX = static_cast<int>(lroundf(
          screenX * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
    }
@@ -235,7 +235,7 @@ index e73790302e..a97b96900d 100644
    return screenX;
  }
  
-@@ -1863,6 +1867,10 @@ int LocalDOMWindow::screenY() const {
+@@ -1862,6 +1866,10 @@ int LocalDOMWindow::screenY() const {
      screenY = static_cast<int>(lroundf(
          screenY * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
    }
@@ -247,7 +247,7 @@ index e73790302e..a97b96900d 100644
  }
  
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
-index 8bf08cd6bb..871abef035 100644
+index f976707335..7d1a349e39 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_language.cc
 @@ -4,6 +4,7 @@
@@ -256,9 +256,9 @@ index 8bf08cd6bb..871abef035 100644
  #include "components/kuromium/shared_state.h"
 +#include "third_party/blink/renderer/core/timezone/timezone_controller.h"
  
- #include "services/network/public/cpp/features.h"
  #include "third_party/blink/renderer/core/probe/core_probes.h"
-@@ -39,6 +40,15 @@ AtomicString NavigatorLanguage::language() {
+ #include "third_party/blink/renderer/platform/language.h"
+@@ -38,6 +39,15 @@ AtomicString NavigatorLanguage::language() {
  }
  
  const Vector<String>& NavigatorLanguage::languages() {
@@ -275,7 +275,7 @@ index 8bf08cd6bb..871abef035 100644
    return languages_;
  }
 diff --git a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
-index e2a22f203b..a476403627 100644
+index b291deceaa..4e48f624a4 100644
 --- a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
 +++ b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
 @@ -3,6 +3,9 @@
@@ -288,7 +288,7 @@ index e2a22f203b..a476403627 100644
  
  #include "base/location.h"
  #include "base/metrics/histogram_functions.h"
-@@ -209,6 +212,29 @@ CanvasAsyncBlobCreator::CanvasAsyncBlobCreator(
+@@ -210,6 +213,29 @@ CanvasAsyncBlobCreator::CanvasAsyncBlobCreator(
        skia_image_->readPixels(info, pixel, info.minRowBytes(), 0, 0);
      }
  
@@ -319,10 +319,10 @@ index e2a22f203b..a476403627 100644
        static_bitmap_image_loaded_ = true;
  
 diff --git a/third_party/blink/renderer/core/input/pointer_event_manager.cc b/third_party/blink/renderer/core/input/pointer_event_manager.cc
-index 201bc21e35..98d12fc0af 100644
+index 175df62a4f..4ac7beb27f 100644
 --- a/third_party/blink/renderer/core/input/pointer_event_manager.cc
 +++ b/third_party/blink/renderer/core/input/pointer_event_manager.cc
-@@ -979,6 +979,10 @@ WebInputEventResult PointerEventManager::CreateAndDispatchPointerEvent(
+@@ -980,6 +980,10 @@ WebInputEventResult PointerEventManager::CreateAndDispatchPointerEvent(
    Vector<WebPointerEvent> pointer_coalesced_events;
    for (const WebMouseEvent& e : coalesced_events)
      pointer_coalesced_events.push_back(WebPointerEvent(event_type, e));
@@ -333,7 +333,7 @@ index 201bc21e35..98d12fc0af 100644
    Vector<WebPointerEvent> pointer_predicted_events;
    for (const WebMouseEvent& e : predicted_events)
      pointer_predicted_events.push_back(WebPointerEvent(event_type, e));
-@@ -1119,6 +1123,10 @@ WebInputEventResult PointerEventManager::SendMousePointerEvent(
+@@ -1120,6 +1124,10 @@ WebInputEventResult PointerEventManager::SendMousePointerEvent(
    Vector<WebPointerEvent> pointer_coalesced_events;
    for (const WebMouseEvent& e : coalesced_events)
      pointer_coalesced_events.push_back(WebPointerEvent(event_type, e));
@@ -587,7 +587,7 @@ index e2b697b768..a0848f05c9 100644
      case mojom::blink::GetKeyboardLayoutMapStatus::kSuccess:
        layout_map_property_->Resolve(
 diff --git a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
-index f1fe983506..c12f2da1fc 100644
+index 20f4e5af60..f67a879d18 100644
 --- a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
 +++ b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
 @@ -3,6 +3,8 @@
@@ -599,7 +599,7 @@ index f1fe983506..c12f2da1fc 100644
  
  #include <memory>
  #include <optional>
-@@ -1493,6 +1495,21 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+@@ -1494,6 +1496,21 @@ void MediaCapabilities::GetGpuFactoriesSupport(
    DCHECK(UseGpuFactoriesForPowerEfficient(execution_context,
                                            pending_cb->key_system_access));
  
@@ -684,7 +684,7 @@ index 3f05109844..f5b8998c92 100644
  }
  
 diff --git a/third_party/blink/renderer/modules/permissions/permissions.cc b/third_party/blink/renderer/modules/permissions/permissions.cc
-index e36c344035..50eac3e24a 100644
+index 191c2f2a06..60d9e770e0 100644
 --- a/third_party/blink/renderer/modules/permissions/permissions.cc
 +++ b/third_party/blink/renderer/modules/permissions/permissions.cc
 @@ -3,6 +3,7 @@
@@ -695,7 +695,7 @@ index e36c344035..50eac3e24a 100644
  
  #include <memory>
  #include <utility>
-@@ -276,6 +277,12 @@ void Permissions::TaskComplete(
+@@ -268,6 +269,12 @@ void Permissions::TaskComplete(
        resolver->GetExecutionContext()->IsContextDestroyed())
      return;
  
@@ -740,7 +740,7 @@ index fce1a975e3..067e1ad8d3 100644
  }
  
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index 722a5b9f9b..902a720986 100644
+index 975ca898e3..9bd8489571 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -46,8 +46,10 @@
@@ -896,10 +896,10 @@ index 8a97b50cff..38cfeb2c19 100644
          case GL_MAX_ELEMENT_INDEX:
            value = static_cast<GLint64>(4294967294LL);
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 39a18d8ffe..f028e15f32 100644
+index db694b0cdf..f082956c68 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-@@ -4395,8 +4395,15 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4458,8 +4458,15 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
            "invalid parameter name, WEBGL_draw_buffers not enabled");
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case GL_MAX_DRAW_BUFFERS_EXT:
@@ -916,7 +916,7 @@ index 39a18d8ffe..f028e15f32 100644
        SynthesizeGLError(
            GL_INVALID_ENUM, "getParameter",
            "invalid parameter name, WEBGL_draw_buffers not enabled");
-@@ -4619,6 +4626,22 @@ WebGLShaderPrecisionFormat* WebGLRenderingContextBase::getShaderPrecisionFormat(
+@@ -4682,6 +4689,22 @@ WebGLShaderPrecisionFormat* WebGLRenderingContextBase::getShaderPrecisionFormat(
    GLint precision = 0;
    ContextGL()->GetShaderPrecisionFormat(shader_type, precision_type, range,
                                          &precision);
@@ -939,7 +939,7 @@ index 39a18d8ffe..f028e15f32 100644
    return MakeGarbageCollected<WebGLShaderPrecisionFormat>(range[0], range[1],
                                                            precision);
  }
-@@ -4639,7 +4662,7 @@ WebGLRenderingContextBase::getSupportedExtensions() {
+@@ -4702,7 +4725,7 @@ WebGLRenderingContextBase::getSupportedExtensions() {
    const auto kpersona = kuromium::GetPersona();
    if (kpersona.enabled && kpersona.webgl_fullparams) {
      const auto allowed = kuromium::GetWebGlExtensionsForProfile(
@@ -948,7 +948,7 @@ index 39a18d8ffe..f028e15f32 100644
      for (const std::string& ext_name : allowed) {
        String blink_name = String::FromUtf8(ext_name);
        for (ExtensionTracker* tracker : extensions_) {
-@@ -8101,7 +8124,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+@@ -8189,7 +8212,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
    if (!isContextLost()) {
      const auto kpersona = kuromium::GetPersona();
      if (kpersona.enabled && kpersona.webgl_fullparams) {
@@ -957,7 +957,7 @@ index 39a18d8ffe..f028e15f32 100644
        switch (pname) {
          case GL_MAX_TEXTURE_SIZE: return WebGLAny(script_state, gpu.max_texture_size);
          case GL_MAX_CUBE_MAP_TEXTURE_SIZE: return WebGLAny(script_state, gpu.max_cube_map_texture_size);
-@@ -8119,7 +8142,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+@@ -8207,7 +8230,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
          case GL_MAX_COLOR_ATTACHMENTS: return WebGLAny(script_state, gpu.max_color_attachments);
          case GL_MAX_DRAW_BUFFERS: return WebGLAny(script_state, gpu.max_draw_buffers);
          case GL_MAX_UNIFORM_BUFFER_BINDINGS: return WebGLAny(script_state, gpu.max_uniform_buffer_bindings);
@@ -966,7 +966,7 @@ index 39a18d8ffe..f028e15f32 100644
          case GL_MAX_FRAGMENT_UNIFORM_COMPONENTS: return WebGLAny(script_state, gpu.max_fragment_uniform_vectors * 4);
          case GL_MAX_VARYING_COMPONENTS:
          case GL_MAX_VERTEX_OUTPUT_COMPONENTS:
-@@ -8127,7 +8150,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+@@ -8215,7 +8238,7 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
          case GL_MAX_VERTEX_UNIFORM_BLOCKS: return WebGLAny(script_state, 12);
          case GL_MAX_FRAGMENT_UNIFORM_BLOCKS: return WebGLAny(script_state, 12);
          case GL_MAX_COMBINED_UNIFORM_BLOCKS: return WebGLAny(script_state, 24);
@@ -975,7 +975,7 @@ index 39a18d8ffe..f028e15f32 100644
          default: break;
        }
      }
-@@ -8178,7 +8201,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
+@@ -8266,7 +8289,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
      case GL_ALIASED_POINT_SIZE_RANGE:
        length = 2;
        if (kpersona.enabled && kpersona.webgl_fullparams) {
@@ -984,7 +984,7 @@ index 39a18d8ffe..f028e15f32 100644
          value[0] = gpu.aliased_point_size_min;
          value[1] = gpu.aliased_point_size_max;
        }
-@@ -8186,7 +8209,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
+@@ -8274,7 +8297,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
      case GL_ALIASED_LINE_WIDTH_RANGE:
        length = 2;
        if (kpersona.enabled && kpersona.webgl_fullparams) {
@@ -993,7 +993,7 @@ index 39a18d8ffe..f028e15f32 100644
          value[0] = gpu.aliased_line_width_min;
          value[1] = gpu.aliased_line_width_max;
        }
-@@ -8217,7 +8240,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLIntArrayParameter(
+@@ -8305,7 +8328,7 @@ ScriptValue WebGLRenderingContextBase::GetWebGLIntArrayParameter(
      case GL_MAX_VIEWPORT_DIMS:
        length = 2;
        if (kpersona.enabled && kpersona.webgl_fullparams) {

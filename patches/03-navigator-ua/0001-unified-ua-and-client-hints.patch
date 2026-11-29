@@ -38,7 +38,7 @@ index 833293873f..46ab7103b3 100644
 +  const auto kpersona = kuromium::GetPersona();
 +  if (kpersona.enabled) {
 +    blink::UserAgentMetadata metadata;
-+    int major_seed = 158;
++    int major_seed = 159;
 +    base::StringToInt(kpersona.UaMajorVersion(), &major_seed);
 +    std::optional<std::string> brand =
 +        kpersona.UaBrand().empty()

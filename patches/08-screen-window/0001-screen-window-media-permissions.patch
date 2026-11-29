@@ -1,4 +1,4 @@
-From 17407487c7d78bab84765c5f91a1616b57d04413 Mon Sep 17 00:00:00 2001
+From def38f02d9783cfba0cbcf62dca6d7c0e9af56ab Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:04:43 +0800
 Subject: [PATCH] Spoof screen dimensions, outer window chrome, DPR, desktop
@@ -12,7 +12,7 @@ Subject: [PATCH] Spoof screen dimensions, outer window chrome, DPR, desktop
  4 files changed, 43 insertions(+), 1 deletion(-)
 
 diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
-index 8d4c98859d..71dbecafc3 100644
+index 8d4c98859d..086d2a505a 100644
 --- a/third_party/blink/renderer/core/css/media_values.cc
 +++ b/third_party/blink/renderer/core/css/media_values.cc
 @@ -31,6 +31,8 @@
@@ -47,7 +47,7 @@ index 8d4c98859d..71dbecafc3 100644
  }
  
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index 3c8005efb9..094638667a 100644
+index 02f36e5304..874b7fb711 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
 @@ -25,6 +25,7 @@
@@ -58,7 +58,7 @@ index 3c8005efb9..094638667a 100644
  
  #include <memory>
  #include <optional>
-@@ -1721,6 +1722,10 @@ int LocalDOMWindow::outerHeight() const {
+@@ -1720,6 +1721,10 @@ int LocalDOMWindow::outerHeight() const {
      height = static_cast<int>(lroundf(
          height * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
    }
@@ -69,7 +69,7 @@ index 3c8005efb9..094638667a 100644
    return height;
  }
  
-@@ -1753,6 +1758,10 @@ int LocalDOMWindow::outerWidth() const {
+@@ -1752,6 +1757,10 @@ int LocalDOMWindow::outerWidth() const {
      width = static_cast<int>(lroundf(
          width * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
    }
@@ -80,7 +80,7 @@ index 3c8005efb9..094638667a 100644
    return width;
  }
  
-@@ -1963,7 +1972,10 @@ double LocalDOMWindow::devicePixelRatio() const {
+@@ -1962,7 +1971,10 @@ double LocalDOMWindow::devicePixelRatio() const {
    if (!GetFrame()) {
      return 0.0;
    }
@@ -93,7 +93,7 @@ index 3c8005efb9..094638667a 100644
  }
  
 diff --git a/third_party/blink/renderer/core/frame/screen.cc b/third_party/blink/renderer/core/frame/screen.cc
-index ed5028943e..b788603fb2 100644
+index ed5028943e..613f949d76 100644
 --- a/third_party/blink/renderer/core/frame/screen.cc
 +++ b/third_party/blink/renderer/core/frame/screen.cc
 @@ -39,6 +39,8 @@
@@ -132,7 +132,7 @@ index ed5028943e..b788603fb2 100644
    const display::ScreenInfo& screen_info = GetScreenInfo();
    gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
 diff --git a/third_party/blink/renderer/modules/notifications/notification.cc b/third_party/blink/renderer/modules/notifications/notification.cc
-index 0a1f9dbbbb..a29899872d 100644
+index 0a1f9dbbbb..cc7438b982 100644
 --- a/third_party/blink/renderer/modules/notifications/notification.cc
 +++ b/third_party/blink/renderer/modules/notifications/notification.cc
 @@ -65,6 +65,8 @@

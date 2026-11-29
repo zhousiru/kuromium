@@ -1,4 +1,4 @@
-From aa8b90a2715fe4f055e1a64e6e65230b576d82b5 Mon Sep 17 00:00:00 2001
+From f05443825c869e45fa8f3a7e04985013310d065a Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:52:09 +0800
 Subject: [PATCH] Prevent side-effectful getter and Error.prepareStackTrace
@@ -10,10 +10,10 @@ Subject: [PATCH] Prevent side-effectful getter and Error.prepareStackTrace
  2 files changed, 14 insertions(+), 25 deletions(-)
 
 diff --git a/src/inspector/v8-runtime-agent-impl.cc b/src/inspector/v8-runtime-agent-impl.cc
-index ac4cd7f1..1fa94300 100644
+index 7bc03f24bbb..e8df891e998 100644
 --- a/src/inspector/v8-runtime-agent-impl.cc
 +++ b/src/inspector/v8-runtime-agent-impl.cc
-@@ -1242,7 +1242,9 @@ void V8RuntimeAgentImpl::inspect(
+@@ -1310,7 +1310,9 @@ void V8RuntimeAgentImpl::inspect(
  }
  
  void V8RuntimeAgentImpl::messageAdded(V8ConsoleMessage* message) {
@@ -25,10 +25,10 @@ index ac4cd7f1..1fa94300 100644
  
  bool V8RuntimeAgentImpl::reportMessage(V8ConsoleMessage* message,
 diff --git a/src/inspector/value-mirror.cc b/src/inspector/value-mirror.cc
-index e4df20d9..030b6d33 100644
+index b9fcf2bc097..90ced8dc89f 100644
 --- a/src/inspector/value-mirror.cc
 +++ b/src/inspector/value-mirror.cc
-@@ -333,36 +333,23 @@ v8::MaybeLocal<v8::Value> getErrorProperty(v8::Local<v8::Context> context,
+@@ -336,36 +336,23 @@ v8::MaybeLocal<v8::Value> getErrorProperty(v8::Local<v8::Context> context,
    v8::TryCatch tryCatch(isolate);
    v8::MicrotasksScope microtasksScope(context,
                                        v8::MicrotasksScope::kDoNotRunMicrotasks);

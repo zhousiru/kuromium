@@ -1,4 +1,4 @@
-From c83028fcd88e63071440553b269bb393af858d22 Mon Sep 17 00:00:00 2001
+From 10ed325d9bfdfe0f766e56ae69077e087adaac3b Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sun, 29 Nov 2026 22:02:29 +0800
 Subject: [PATCH] Add Windows coherence hooks: WebGPU canvas format,
@@ -16,7 +16,7 @@ Subject: [PATCH] Add Windows coherence hooks: WebGPU canvas format,
  7 files changed, 80 insertions(+), 5 deletions(-)
 
 diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.cc b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
-index caffc334ea..6c9432f8e4 100644
+index 9614ac95a7..a8eb90dee7 100644
 --- a/third_party/blink/renderer/core/layout/layout_theme_linux.cc
 +++ b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
 @@ -3,6 +3,7 @@
@@ -25,9 +25,9 @@ index caffc334ea..6c9432f8e4 100644
  #include "third_party/blink/renderer/core/layout/layout_theme_linux.h"
 +#include "components/kuromium/shared_state.h"
  
+ #include "base/no_destructor.h"
  #include "third_party/blink/public/resources/grit/blink_resources.h"
- #include "third_party/blink/renderer/core/html/forms/html_select_element.h"
-@@ -20,6 +21,11 @@ LayoutTheme& LayoutTheme::NativeTheme() {
+@@ -22,6 +23,11 @@ LayoutTheme& LayoutTheme::NativeTheme() {
  }
  
  String LayoutThemeLinux::ExtraDefaultStyleSheet() {
@@ -184,7 +184,7 @@ index 74daeb175a..8e2e1df453 100644
    // Interop of vulkan and GL has mesa driver bugs for BGRA format
    // See anglebug.com/40644739
 diff --git a/third_party/blink/renderer/platform/fonts/font_metrics.cc b/third_party/blink/renderer/platform/fonts/font_metrics.cc
-index dbc02916cc..b1689d048c 100644
+index 76b58297ea..2f4d891378 100644
 --- a/third_party/blink/renderer/platform/fonts/font_metrics.cc
 +++ b/third_party/blink/renderer/platform/fonts/font_metrics.cc
 @@ -28,6 +28,7 @@
@@ -233,7 +233,7 @@ index a1db0415e0..5fc37a894f 100644
    // In web tests, ignore system preference for subpixel positioning,
    // or explicitly disable if requested.
 diff --git a/third_party/blink/renderer/platform/fonts/simple_font_data.cc b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
-index a147db831d..65b7907e64 100644
+index 17727d4e7b..573ba1cf9d 100644
 --- a/third_party/blink/renderer/platform/fonts/simple_font_data.cc
 +++ b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
 @@ -28,6 +28,7 @@
@@ -244,7 +244,7 @@ index a147db831d..65b7907e64 100644
  
  #include <unicode/utf16.h>
  
-@@ -202,7 +203,10 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
+@@ -201,7 +202,10 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
  #endif
  
  #if !BUILDFLAG(IS_APPLE)

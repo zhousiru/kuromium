@@ -1,4 +1,4 @@
-From f1c7912a48c3918ed843cb2f085e963ec63855cb Mon Sep 17 00:00:00 2001
+From 422012af065d2f8e69137fbe952b012bd3499d80 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 20:35:00 +0800
 Subject: [PATCH] Fix HTTP Accept-Language parity and WebGL1/2 D3D11/Metal
@@ -12,7 +12,7 @@ Subject: [PATCH] Fix HTTP Accept-Language parity and WebGL1/2 D3D11/Metal
  4 files changed, 82 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
-index ec1e9b7c18..5128040f79 100644
+index 31b1f2b2b0..7953814642 100644
 --- a/chrome/browser/net/profile_network_context_service.cc
 +++ b/chrome/browser/net/profile_network_context_service.cc
 @@ -3,6 +3,7 @@
@@ -23,7 +23,7 @@ index ec1e9b7c18..5128040f79 100644
  
  #include <memory>
  #include <optional>
-@@ -711,6 +712,11 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
+@@ -710,6 +711,11 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
  }
  
  std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
@@ -32,9 +32,9 @@ index ec1e9b7c18..5128040f79 100644
 +    return net::HttpUtil::GenerateAcceptLanguageHeader(
 +        std::string(kpersona.Languages()));
 +  }
-   return ComputeAcceptLanguageFromPref(
-       content::ReduceAcceptLanguageUtils::GetLanguagesWithMaxCount(
-           profile_->IsOffTheRecord() ? language::GetIncognitoLanguageList(
+   return ComputeAcceptLanguageFromPref(language::GetLanguagesWithMaxCount(
+       profile_->IsOffTheRecord()
+           ? language::GetIncognitoLanguageList(pref_accept_language_.GetValue())
 diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
 index 9eb36fe26c..8a97b50cff 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
@@ -113,10 +113,10 @@ index 0bd94e997d..aa83568b10 100644
  
  bool WebGLDebugShaders::Supported(WebGLRenderingContextBase* context) {
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index abe3aea674..39a18d8ffe 100644
+index e14b80b2d2..db694b0cdf 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-@@ -8080,6 +8080,15 @@ ScriptValue WebGLRenderingContextBase::GetFloatParameter(
+@@ -8168,6 +8168,15 @@ ScriptValue WebGLRenderingContextBase::GetFloatParameter(
      GLenum pname) {
    GLfloat value = 0;
    if (!isContextLost()) {
@@ -132,7 +132,7 @@ index abe3aea674..39a18d8ffe 100644
      ContextGL()->GetFloatv(pname, &value);
    }
    return WebGLAny(script_state, value);
-@@ -8110,6 +8119,15 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+@@ -8198,6 +8207,15 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
          case GL_MAX_COLOR_ATTACHMENTS: return WebGLAny(script_state, gpu.max_color_attachments);
          case GL_MAX_DRAW_BUFFERS: return WebGLAny(script_state, gpu.max_draw_buffers);
          case GL_MAX_UNIFORM_BUFFER_BINDINGS: return WebGLAny(script_state, gpu.max_uniform_buffer_bindings);
@@ -148,7 +148,7 @@ index abe3aea674..39a18d8ffe 100644
          default: break;
        }
      }
-@@ -8155,9 +8173,24 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
+@@ -8243,9 +8261,24 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
    if (!isContextLost())
      ContextGL()->GetFloatv(pname, value.data());
    unsigned length = 0;
@@ -173,7 +173,7 @@ index abe3aea674..39a18d8ffe 100644
      case GL_DEPTH_RANGE:
        length = 2;
        break;
-@@ -8179,9 +8212,15 @@ ScriptValue WebGLRenderingContextBase::GetWebGLIntArrayParameter(
+@@ -8267,9 +8300,15 @@ ScriptValue WebGLRenderingContextBase::GetWebGLIntArrayParameter(
    if (!isContextLost())
      ContextGL()->GetIntegerv(pname, value.data());
    unsigned length = 0;

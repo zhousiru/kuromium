@@ -1,4 +1,4 @@
-From cc823d7554f177f9ff7854b7dbf109576e708f41 Mon Sep 17 00:00:00 2001
+From db693f8fff2111994ff2edc9529baf709e131fa6 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:04:42 +0800
 Subject: [PATCH] Add WebAudio deterministic noise, OS-authentic
@@ -12,7 +12,7 @@ Subject: [PATCH] Add WebAudio deterministic noise, OS-authentic
  4 files changed, 82 insertions(+)
 
 diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
-index cbdf6f2c9b..02e446882b 100644
+index 55281de489..0ea57d4691 100644
 --- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
 +++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
 @@ -3,6 +3,7 @@
@@ -43,7 +43,7 @@ index cbdf6f2c9b..02e446882b 100644
    result_tracker->Resolve(media_devices);
    tracer->End();
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index 891a81543b..d7eaa5d0a8 100644
+index 6c5b40a313..e9328283c8 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -45,6 +45,8 @@
@@ -128,7 +128,7 @@ index 4bc4b15f4b..4ad8fd08da 100644
  
  void AnalyserNode::getByteFrequencyData(NotShared<DOMUint8Array> array) {
 diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-index baf8b320c6..a2dc6b18ee 100644
+index 3200c4522c..0e31b8b9b4 100644
 --- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 @@ -53,6 +53,10 @@
@@ -142,7 +142,7 @@ index baf8b320c6..a2dc6b18ee 100644
  namespace blink {
  
  namespace {
-@@ -652,6 +656,22 @@ void OfflineAudioContext::FireCompletionEvent(AudioBuffer* rendered_buffer) {
+@@ -651,6 +655,22 @@ void OfflineAudioContext::FireCompletionEvent(AudioBuffer* rendered_buffer) {
        return;
      }
  

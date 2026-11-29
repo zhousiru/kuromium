@@ -2,6 +2,18 @@
 
 Maintainer audit log for each upstream Chromium bump, following [docs/UPGRADING_CHROMIUM.md](UPGRADING_CHROMIUM.md). Entries are reverse-chronological and record rebase notes, surface audit outcomes (`No Patch Needed`, `Adjusted`, `Watchlist`), follow-ups, and verification gates.
 
+## 2026-11-30 — `beta` branch: main (0.3.0, unified device model) on Chromium 159.0.8154.34
+
+- `beta` = `main` + this commit. Patches untouched by 0.3.0 keep their 159 rebase; the 0.3.0 hook
+  changes (sticky first-navigation flag, pending permission prompts, voice timeline, MediaCapabilities
+  power efficiency, WebAuthn per-platform entries, design-doc ID cleanup) applied cleanly onto the
+  159 worktree and were re-exported. `09-host-parity/0002` uses the 159 Accept-Language hunk
+  (upstream `ReduceAcceptLanguage` removal) without the storage-quota rewrite.
+- All 18 patches apply on `159.0.8154.34`. **Not compiled** on beta by design (patches only until 159
+  holds Windows stable; the release gate currently reports M159 at 0.5% early stable). Before
+  promoting: refresh the Finch rollouts from a 159 stable seed (`scripts/finch_seed_rollouts.py`),
+  re-check the WebAuthn per-platform entries and the voice timeline, build and run the full gate.
+
 ## 2026-11-29 — main back to Chromium 158.0.8127.88 (stable); 159 kept on `beta`
 
 - **Why**: Google versionhistory API on 2026-11-29 lists Windows *stable* as

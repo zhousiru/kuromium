@@ -1,4 +1,4 @@
-From c6bd050098f5918b48816fb1cb9de71bef615010 Mon Sep 17 00:00:00 2001
+From 2b3001d02d3f5ac3d9d9053bedb036a97068061e Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:04:44 +0800
 Subject: [PATCH] Add WebRTC ICE/SDP LAN-leak protection and exit IP spoofing
@@ -11,10 +11,10 @@ Subject: [PATCH] Add WebRTC ICE/SDP LAN-leak protection and exit IP spoofing
  3 files changed, 27 insertions(+), 7 deletions(-)
 
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index 8e2b2c72be..eabf5c9d35 100644
+index 5c1d435898..c4fcc393da 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
-@@ -1452,12 +1452,8 @@ int HttpNetworkTransaction::BuildRequestHeaders(
+@@ -1491,12 +1491,8 @@ int HttpNetworkTransaction::BuildRequestHeaders(
                               GetHostAndOptionalPort(request_->url));
  
    // For compat with HTTP/1.0 servers and proxies:
@@ -30,7 +30,7 @@ index 8e2b2c72be..eabf5c9d35 100644
    // Add a content length header?
    if (request_->upload_data_stream) {
 diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
-index 65c71ea9de..063caa255d 100644
+index 5003edf3f9..e0caaaa94a 100644
 --- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
 +++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
 @@ -29,6 +29,8 @@
@@ -42,7 +42,7 @@ index 65c71ea9de..063caa255d 100644
  
  #include <algorithm>
  #include <cstddef>
-@@ -2619,6 +2621,20 @@ void RTCPeerConnection::DidGenerateICECandidate(
+@@ -2625,6 +2627,20 @@ void RTCPeerConnection::DidGenerateICECandidate(
    DCHECK(!closed_);
    DCHECK(GetExecutionContext()->IsContextThread());
    DCHECK(platform_candidate);
@@ -64,7 +64,7 @@ index 65c71ea9de..063caa255d 100644
    MaybeDispatchEvent(RTCPeerConnectionIceEvent::Create(ice_candidate));
  }
 diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc b/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
-index 40d470ffc2..422cedf02d 100644
+index 40d470ffc2..c0f8884f30 100644
 --- a/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
 +++ b/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
 @@ -44,6 +44,9 @@

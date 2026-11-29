@@ -1,4 +1,4 @@
-From 1fdf8b535a6dc674baa33b55c84d6c9f72c7a50c Mon Sep 17 00:00:00 2001
+From 59c5ed6cf0a56603967dfb34f117cc1956b2866a Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:10:06 +0800
 Subject: [PATCH] Add Kuromium.* CDP control domain (getPersona, setPersona,
@@ -12,7 +12,7 @@ Subject: [PATCH] Add Kuromium.* CDP control domain (getPersona, setPersona,
  4 files changed, 28 insertions(+)
 
 diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
-index 5beda3489b..171b3f9b46 100644
+index 0666c02290..c30fa21c43 100644
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
 @@ -205,6 +205,7 @@ source_set("browser") {
@@ -24,7 +24,7 @@ index 5beda3489b..171b3f9b46 100644
      "//components/variations/net",
      "//components/version_info",
 diff --git a/content/browser/browser_context.cc b/content/browser/browser_context.cc
-index 13e83a92e2..0b40fe80ee 100644
+index ef1e76c8b9..da2336ac5e 100644
 --- a/content/browser/browser_context.cc
 +++ b/content/browser/browser_context.cc
 @@ -3,6 +3,7 @@
@@ -84,7 +84,7 @@ index 81b08ffd02..e9b31a6fc6 100644
        crdtp::SpanEquals(crdtp::SpanFrom(kResumeMethod),
                          dispatchable.Method())) {
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d4..5235872bf6 100644
+index 861b89ba9b..52370b6eab 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -3,6 +3,7 @@
@@ -95,7 +95,7 @@ index a2638c29d4..5235872bf6 100644
  
  #include <stddef.h>
  
-@@ -8618,6 +8619,8 @@ void WebContentsImpl::DidNavigateMainFramePostCommit(
+@@ -8687,6 +8688,8 @@ void WebContentsImpl::DidNavigateMainFramePostCommit(
      const LoadCommittedDetails& details) {
    // The render_frame_host is always a main frame.
    DCHECK(render_frame_host->is_main_frame());
