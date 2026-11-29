@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Anti-bot scores on public demo / test pages (opt-in benchmark, not CI).
 
-Only vendor demos and pages you control are used, and nothing is solved: the
+Only vendor demos, pages you control and non-commercial personal sites (low
+volume) are used, and nothing is solved: the
 suite records what the vendor decides for a browser that loads the page.
 
-  cf_page_N             --url: a Cloudflare-fronted page you control (local runs
+  cf_page_N             --url: a Cloudflare-fronted page (yours or a personal site; local runs
                         only; pass it on the command line, never commit it).
                         Results: pass / auto-cleared (non-interactive challenge) /
                         cleared-after-click (one human-like click on the checkbox,
@@ -150,7 +151,7 @@ def click_turnstile(page: Any) -> bool:
 
 
 def t_cf_page(url: str, click: bool) -> Callable[[Any], dict[str, Any]]:
-    """A Cloudflare-fronted page you control (--url; never hard-code it here)."""
+    """A Cloudflare-fronted page from --url (never hard-code it here)."""
     def run(page: Any) -> dict[str, Any]:
         resp = page.goto(url, wait_until="domcontentloaded", timeout=30000)
         out: dict[str, Any] = {"status": resp.status if resp else None,
@@ -224,7 +225,7 @@ def main() -> int:
     ap.add_argument("--proxy", default=None)
     ap.add_argument("--cdp", default=None, help="CDP URL of a real Chrome (setup 'cdp')")
     ap.add_argument("--url", action="append", default=[],
-                    help="Extra Cloudflare-fronted page you control (repeatable; local runs only)")
+                    help="Cloudflare-fronted page: yours or a non-commercial personal site (repeatable; local runs only)")
     ap.add_argument("--no-click", action="store_true",
                     help="Do not click an interactive challenge checkbox (default: one human-like click)")
     ap.add_argument("--no-humanize", action="store_true")

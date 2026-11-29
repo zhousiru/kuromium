@@ -72,8 +72,9 @@ Kuromium does not rewrite these traces: how automation drives the page is the ca
 
 `tests/bench_antibot.py` compares Kuromium with stock Playwright (negative control) and a real Chrome
 over CDP (positive control). Put all setups behind the same egress (`--proxy`) and point `--url` at a
-Cloudflare-fronted page you control; on an interactive challenge each setup clicks the checkbox once,
-as a visitor would. Never commit the URL, and do not run it against sites you do not own.
+Cloudflare-fronted page you control or a non-commercial personal site (low volume); on an interactive
+challenge each setup clicks the checkbox once, as a visitor would. Never commit the URL, and never
+run it against commercial production sites.
 reCAPTCHA demo scores are recorded for context only: they follow IP reputation.
 
 ## 6. Tab lifecycle
