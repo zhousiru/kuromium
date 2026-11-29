@@ -1,0 +1,148 @@
+From f4a03ed082a37e64a7a68af3cf08de52acf60239 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:58:45 +0800
+Subject: [PATCH] Add per-origin deterministic Canvas 2D and ClientRects noise
+ with solid-fill canary protection
+
+---
+ .../blink/renderer/core/dom/element.cc        | 19 ++++++++-
+ .../core/html/canvas/html_canvas_element.cc   | 42 ++++++++++++++++++-
+ .../canvas2d/base_rendering_context_2d.cc     | 18 ++++++++
+ 3 files changed, 76 insertions(+), 3 deletions(-)
+
+diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
+index 19f2e8bf67..d2b78c0f99 100644
+--- a/third_party/blink/renderer/core/dom/element.cc
++++ b/third_party/blink/renderer/core/dom/element.cc
+@@ -25,6 +25,9 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/dom/element.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ 
+ #include <algorithm>
+ #include <bitset>
+@@ -3569,7 +3572,21 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
+ DOMRect* Element::GetBoundingClientRect() {
+   GetDocument().UpdateStyleAndLayoutForNode(this,
+                                             DocumentUpdateReason::kJavaScript);
+-  return DOMRect::FromRectF(GetBoundingClientRectNoLifecycleUpdate());
++  gfx::RectF rect = GetBoundingClientRectNoLifecycleUpdate();
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.rects_seed != 0 &&
++      (rect.width() > 0.0f || rect.height() > 0.0f)) {
++    std::string origin_str;
++    if (auto* ctx = GetDocument().GetExecutionContext();
++        ctx && ctx->GetSecurityOrigin()) {
++      origin_str = ctx->GetSecurityOrigin()->ToString().Utf8();
++    }
++    const uint64_t oseed = kuromium::DeriveOriginSeed(kpersona.rects_seed, origin_str);
++    const uint64_t key = kuromium::HashOrigin(tagName().Utf8());
++    rect.set_width(rect.width() + static_cast<float>(kuromium::SubpixelDelta(oseed, key ^ 1ULL, 0.0001)));
++    rect.set_height(rect.height() + static_cast<float>(kuromium::SubpixelDelta(oseed, key ^ 2ULL, 0.0001)));
++  }
++  return DOMRect::FromRectF(rect);
+ }
+ 
+ DOMRect* Element::GetBoundingClientRectForBinding() {
+diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+index 5d9d963d79..9ddedf017e 100644
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+@@ -26,6 +26,12 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
++#include "third_party/skia/include/core/SkData.h"
++#include "third_party/skia/include/core/SkImageInfo.h"
++#include "third_party/skia/include/core/SkPixmap.h"
+ 
+ #include <math.h>
+ 
+@@ -1438,8 +1444,40 @@ String HTMLCanvasElement::ToDataURLInternal(
+ 
+   scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
+   if (image_bitmap) {
+-    std::unique_ptr<ImageDataBuffer> data_buffer =
+-        ImageDataBuffer::Create(image_bitmap);
++    std::unique_ptr<ImageDataBuffer> data_buffer;
++    sk_sp<SkData> kuromium_rgba;
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.canvas_seed != 0) {
++      PaintImage paint_img = image_bitmap->PaintImageForCurrentFrame();
++      SkImageInfo src_info = paint_img.GetSkImageInfo();
++      if (!src_info.isEmpty()) {
++        SkImageInfo rgba_info = SkImageInfo::Make(
++            src_info.width(), src_info.height(), kRGBA_8888_SkColorType,
++            kUnpremul_SkAlphaType, src_info.refColorSpace());
++        size_t row_bytes = rgba_info.minRowBytes();
++        size_t byte_size = rgba_info.computeByteSize(row_bytes);
++        if (!SkImageInfo::ByteSizeOverflowed(byte_size)) {
++          kuromium_rgba = SkData::MakeUninitialized(byte_size);
++          if (paint_img.readPixels(rgba_info, kuromium_rgba->writable_data(),
++                                   row_bytes, 0, 0)) {
++            std::string origin_str;
++            if (auto* ctx = GetDocument().GetExecutionContext();
++                ctx && ctx->GetSecurityOrigin()) {
++              origin_str = ctx->GetSecurityOrigin()->ToString().Utf8();
++            }
++            kuromium::ApplyCanvasNoiseRGBA(
++                static_cast<uint8_t*>(kuromium_rgba->writable_data()),
++                rgba_info.width(), rgba_info.height(), row_bytes, 0, 0,
++                kpersona.canvas_seed, origin_str);
++            SkPixmap noisy_pm(rgba_info, kuromium_rgba->data(), row_bytes);
++            data_buffer = ImageDataBuffer::Create(noisy_pm);
++          }
++        }
++      }
++    }
++    if (!data_buffer) {
++      data_buffer = ImageDataBuffer::Create(image_bitmap);
++    }
+     if (!data_buffer)
+       return String("data:,");
+ 
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index eaa71b910d..5bbe91a157 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ 
+ #include <inttypes.h>
+ 
+@@ -930,6 +933,21 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
+         snapshot->PaintImageForCurrentFrame().readPixels(
+             image_data_pixmap.info(), image_data_pixmap.writable_addr(),
+             image_data_pixmap.rowBytes(), sx, sy);
++    if (read_pixels_successful &&
++        image_data_pixmap.info().bytesPerPixel() == 4) {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.canvas_seed != 0) {
++        std::string origin_str;
++        if (auto* ctx = GetTopExecutionContext(); ctx && ctx->GetSecurityOrigin()) {
++          origin_str = ctx->GetSecurityOrigin()->ToString().Utf8();
++        }
++        kuromium::ApplyCanvasNoiseRGBA(
++            static_cast<uint8_t*>(image_data_pixmap.writable_addr()),
++            image_data_pixmap.width(), image_data_pixmap.height(),
++            image_data_pixmap.rowBytes(), sx, sy,
++            kpersona.canvas_seed, origin_str);
++      }
++    }
+     if (!read_pixels_successful) {
+       SkIRect bounds =
+           snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
+-- 
+2.55.0
+

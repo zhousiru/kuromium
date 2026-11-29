@@ -1,0 +1,935 @@
+From c4b833af8a07f4497cf33eb658ba4ba31bda5868 Mon Sep 17 00:00:00 2001
+From: Kuromium Builder <builder@kuromium.local>
+Date: Sun, 29 Nov 2026 01:13:20 +0800
+Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
+ toBlob/OffscreenCanvas parity, permissions/media/window/input shape, reactive
+ TZ, keyboard/netinfo/battery/voices, WebGL/WebGPU/scrollbar/memory
+
+---
+ .../devtools/protocol/input_handler.cc        | 53 +++++++++++++++++--
+ .../blink/renderer/core/css/media_values.cc   | 36 +++++++++++--
+ .../renderer/core/frame/local_dom_window.cc   |  8 +++
+ .../renderer/core/frame/navigator_language.cc | 10 ++++
+ .../html/canvas/canvas_async_blob_creator.cc  | 26 +++++++++
+ .../core/input/pointer_event_manager.cc       |  8 +++
+ .../core/scroll/scrollbar_theme_aura.cc       |  6 +++
+ .../core/scroll/scrollbar_theme_fluent.cc     | 13 +++++
+ .../core/timezone/timezone_controller.cc      | 40 ++++++++++++++
+ .../core/timezone/timezone_controller.h       |  1 +
+ .../blink/renderer/core/timing/memory_info.cc |  5 ++
+ .../modules/battery/battery_manager.cc        | 12 +++++
+ .../modules/keyboard/keyboard_layout.cc       | 50 +++++++++++++++++
+ .../media_capabilities/media_capabilities.cc  |  6 +++
+ .../modules/netinfo/network_information.cc    | 13 +++++
+ .../peer_connection_dependency_factory.cc     |  7 +++
+ .../peerconnection/rtc_stats_report.cc        | 17 ++++++
+ .../modules/permissions/permissions.cc        |  7 +++
+ .../screen_orientation/screen_orientation.cc  |  9 ++++
+ .../modules/speech/speech_synthesis.cc        | 33 ++++--------
+ .../webgl/webgl2_rendering_context_base.cc    | 14 ++++-
+ .../webgl/webgl_rendering_context_base.cc     | 16 ++++++
+ .../renderer/modules/webgpu/gpu_adapter.cc    | 33 ++++++++++--
+ 23 files changed, 387 insertions(+), 36 deletions(-)
+
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index 8137511af0..b17310c642 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -500,7 +500,14 @@ CreateWebMouseEvent(const std::string& event_type,
+       wheel_event->wheel_ticks_y = wheel_event->delta_y > 0.0f ? 1.0f : -1.0f;
+     }
+     wheel_event->phase = blink::WebMouseWheelEvent::kPhaseBegan;
+-    wheel_event->delta_units = ui::ScrollGranularity::kScrollByPrecisePixel;
++    const auto kpersona_w = kuromium::GetPersona();
++    if (kpersona_w.enabled && kpersona_w.OsFamily() == "Windows" &&
++        std::abs(wheel_event->delta_y) >= 40.0f) {
++      wheel_event->wheel_ticks_y = wheel_event->delta_y / 120.0f;
++      wheel_event->delta_units = ui::ScrollGranularity::kScrollByPixel;
++    } else {
++      wheel_event->delta_units = ui::ScrollGranularity::kScrollByPrecisePixel;
++    }
+     wheel_event->dispatch_type = blink::WebInputEvent::DispatchType::kBlocking;
+     mouse_event = std::move(wheel_event);
+   } else {
+@@ -515,7 +522,35 @@ CreateWebMouseEvent(const std::string& event_type,
+   }
+ 
+   mouse_event->button = event_button;
+-  mouse_event->click_count = click_count.value_or(0);
++  int resolved_click_count = click_count.value_or(0);
++  const auto kpersona_m = kuromium::GetPersona();
++  if (kpersona_m.enabled &&
++      (type == blink::WebInputEvent::Type::kMouseDown ||
++       type == blink::WebInputEvent::Type::kMouseUp)) {
++    static base::TimeTicks last_down_ts;
++    static double last_down_x = -1e9;
++    static double last_down_y = -1e9;
++    static int streak_count = 0;
++    if (type == blink::WebInputEvent::Type::kMouseDown) {
++      if (resolved_click_count <= 1) {
++        const bool within_time =
++            !last_down_ts.is_null() &&
++            (event_timestamp - last_down_ts) <= base::Milliseconds(500);
++        const bool within_box =
++            std::abs(x - last_down_x) <= 4.0 && std::abs(y - last_down_y) <= 4.0;
++        streak_count = (within_time && within_box) ? ((streak_count % 3) + 1) : 1;
++        resolved_click_count = streak_count;
++      } else {
++        streak_count = resolved_click_count;
++      }
++      last_down_ts = event_timestamp;
++      last_down_x = x;
++      last_down_y = y;
++    } else if (resolved_click_count <= 1 && streak_count > 1) {
++      resolved_click_count = streak_count;
++    }
++  }
++  mouse_event->click_count = resolved_click_count;
+   mouse_event->pointer_type = GetPointerType(pointer_type.value_or(""));
+   mouse_event->force = force.value_or(0);
+   mouse_event->tangential_pressure = tangential_pressure.value_or(0);
+@@ -523,8 +558,18 @@ CreateWebMouseEvent(const std::string& event_type,
+   mouse_event->tilt_y = tilt_y.value_or(0);
+   mouse_event->twist = twist.value_or(0);
+ 
+-  mouse_event->SetPositionInWidget(CssPixelsToPointF(x, y, scale_factor));
+-  mouse_event->SetPositionInScreen(mouse_event->PositionInWidget());
++  const gfx::PointF widget_pt = CssPixelsToPointF(x, y, scale_factor);
++  mouse_event->SetPositionInWidget(widget_pt);
++  if (kpersona_m.enabled) {
++    const float chrome_x = static_cast<float>(kpersona_m.window_screen_x +
++        (kpersona_m.outer_width_delta / 2));
++    const float chrome_y = static_cast<float>(kpersona_m.window_screen_y +
++        std::max(0, kpersona_m.outer_height_delta - 8));
++    mouse_event->SetPositionInScreen(
++        gfx::PointF(widget_pt.x() + chrome_x, widget_pt.y() + chrome_y));
++  } else {
++    mouse_event->SetPositionInScreen(widget_pt);
++  }
+ 
+   return mouse_event;
+ }
+diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
+index d91752f7e8..0f26cf96dd 100644
+--- a/third_party/blink/renderer/core/css/media_values.cc
++++ b/third_party/blink/renderer/core/css/media_values.cc
+@@ -203,6 +203,10 @@ bool MediaValues::CalculateStrictMode(LocalFrame* frame) {
+ }
+ 
+ float MediaValues::CalculateDevicePixelRatio(LocalFrame* frame) {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.device_pixel_ratio > 0.0f) {
++    return kpersona.device_pixel_ratio;
++  }
+   return frame->DevicePixelRatio();
+ }
+ 
+@@ -373,6 +377,10 @@ mojom::blink::PointerType MediaValues::CalculatePrimaryPointerType(
+ int MediaValues::CalculateAvailablePointerTypes(LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return static_cast<int>(mojom::blink::PointerType::kPointerFineType);
++  }
+   return frame->GetSettings()->GetAvailablePointerTypes();
+ }
+ 
+@@ -397,6 +405,10 @@ MediaValues::CalculateOutputDeviceUpdateAbilityType(LocalFrame* frame) {
+ int MediaValues::CalculateAvailableHoverTypes(LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return static_cast<int>(mojom::blink::HoverType::kHoverHoverType);
++  }
+   return frame->GetSettings()->GetAvailableHoverTypes();
+ }
+ 
+@@ -407,8 +419,16 @@ ColorSpaceGamut MediaValues::CalculateColorGamut(LocalFrame* frame) {
+       frame->GetPage()->GetMediaFeatureOverrides();
+   std::optional<ColorSpaceGamut> override_value =
+       overrides ? overrides->GetColorGamut() : std::nullopt;
+-  return override_value.value_or(color_space_utilities::GetColorSpaceGamut(
+-      frame->GetPage()->GetChromeClient().GetScreenInfo(*frame)));
++  if (override_value.has_value()) {
++    return override_value.value();
++  }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return (kpersona.ColorGamut() == "p3") ? ColorSpaceGamut::P3
++                                           : ColorSpaceGamut::SRGB;
++  }
++  return color_space_utilities::GetColorSpaceGamut(
++      frame->GetPage()->GetChromeClient().GetScreenInfo(*frame));
+ }
+ 
+ mojom::blink::PreferredColorScheme MediaValues::CalculatePreferredColorScheme(
+@@ -430,8 +450,16 @@ mojom::blink::PreferredColorScheme MediaValues::CalculatePreferredColorScheme(
+   std::optional<mojom::blink::PreferredColorScheme> preference_override_value =
+       preference_overrides ? preference_overrides->GetPreferredColorScheme()
+                            : std::nullopt;
+-  return preference_override_value.value_or(
+-      frame->GetDocument()->GetStyleEngine().GetPreferredColorScheme());
++  if (preference_override_value.has_value()) {
++    return preference_override_value.value();
++  }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return kpersona.prefers_dark_mode
++               ? mojom::blink::PreferredColorScheme::kDark
++               : mojom::blink::PreferredColorScheme::kLight;
++  }
++  return frame->GetDocument()->GetStyleEngine().GetPreferredColorScheme();
+ }
+ 
+ mojom::blink::PreferredContrast MediaValues::CalculatePreferredContrast(
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+index 094638667a..14e6d46474 100644
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -1838,6 +1838,10 @@ int LocalDOMWindow::screenX() const {
+     screenX = static_cast<int>(lroundf(
+         screenX * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
+   }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && screenX == 0) {
++    return kpersona.window_screen_x;
++  }
+   return screenX;
+ }
+ 
+@@ -1863,6 +1867,10 @@ int LocalDOMWindow::screenY() const {
+     screenY = static_cast<int>(lroundf(
+         screenY * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
+   }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && screenY == 0) {
++    return kpersona.window_screen_y;
++  }
+   return screenY;
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
+index 6bc43e28f4..da702e5801 100644
+--- a/third_party/blink/renderer/core/frame/navigator_language.cc
++++ b/third_party/blink/renderer/core/frame/navigator_language.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_language.h"
+ #include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/core/timezone/timezone_controller.h"
+ 
+ #include "services/network/public/cpp/features.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+@@ -39,6 +40,15 @@ AtomicString NavigatorLanguage::language() {
+ }
+ 
+ const Vector<String>& NavigatorLanguage::languages() {
++  static thread_local uint64_t last_lang_gen = ~0ULL;
++  const uint64_t cur_gen = kuromium::GetPersonaGeneration();
++  if (cur_gen != last_lang_gen) {
++    last_lang_gen = cur_gen;
++    languages_dirty_ = true;
++    if (IsMainThread()) {
++      TimeZoneController::SyncFromKuromiumPersona();
++    }
++  }
+   EnsureUpdatedLanguage();
+   return languages_;
+ }
+diff --git a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
+index e2a22f203b..815e90293c 100644
+--- a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
++++ b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ 
+ #include "base/location.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -209,6 +212,29 @@ CanvasAsyncBlobCreator::CanvasAsyncBlobCreator(
+       skia_image_->readPixels(info, pixel, info.minRowBytes(), 0, 0);
+     }
+ 
++    {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.canvas_seed != 0 && skia_image_) {
++        SkImageInfo rgba_info = SkImageInfo::Make(
++            skia_image_->width(), skia_image_->height(),
++            kRGBA_8888_SkColorType, kUnpremul_SkAlphaType,
++            skia_image_->refColorSpace());
++        SkBitmap noisy_bm;
++        if (noisy_bm.tryAllocPixels(rgba_info) &&
++            skia_image_->readPixels(noisy_bm.pixmap(), 0, 0)) {
++          std::string origin_str;
++          if (context_ && context_->GetSecurityOrigin()) {
++            origin_str = context_->GetSecurityOrigin()->ToString().Utf8();
++          }
++          kuromium::ApplyCanvasNoiseRGBA(
++              static_cast<uint8_t*>(noisy_bm.getPixels()),
++              noisy_bm.width(), noisy_bm.height(), noisy_bm.rowBytes(), 0, 0,
++              kpersona.canvas_seed, origin_str);
++          noisy_bm.setImmutable();
++          skia_image_ = noisy_bm.asImage();
++        }
++      }
++    }
+     if (skia_image_->peekPixels(&src_data_)) {
+       static_bitmap_image_loaded_ = true;
+ 
+diff --git a/third_party/blink/renderer/core/input/pointer_event_manager.cc b/third_party/blink/renderer/core/input/pointer_event_manager.cc
+index 201bc21e35..98d12fc0af 100644
+--- a/third_party/blink/renderer/core/input/pointer_event_manager.cc
++++ b/third_party/blink/renderer/core/input/pointer_event_manager.cc
+@@ -979,6 +979,10 @@ WebInputEventResult PointerEventManager::CreateAndDispatchPointerEvent(
+   Vector<WebPointerEvent> pointer_coalesced_events;
+   for (const WebMouseEvent& e : coalesced_events)
+     pointer_coalesced_events.push_back(WebPointerEvent(event_type, e));
++  if (pointer_coalesced_events.empty() &&
++      event_type == WebInputEvent::Type::kPointerMove) {
++    pointer_coalesced_events.push_back(web_pointer_event);
++  }
+   Vector<WebPointerEvent> pointer_predicted_events;
+   for (const WebMouseEvent& e : predicted_events)
+     pointer_predicted_events.push_back(WebPointerEvent(event_type, e));
+@@ -1119,6 +1123,10 @@ WebInputEventResult PointerEventManager::SendMousePointerEvent(
+   Vector<WebPointerEvent> pointer_coalesced_events;
+   for (const WebMouseEvent& e : coalesced_events)
+     pointer_coalesced_events.push_back(WebPointerEvent(event_type, e));
++  if (pointer_coalesced_events.empty() &&
++      event_type == WebInputEvent::Type::kPointerMove) {
++    pointer_coalesced_events.push_back(web_pointer_event);
++  }
+   Vector<WebPointerEvent> pointer_predicted_events;
+   for (const WebMouseEvent& e : predicted_events)
+     pointer_predicted_events.push_back(WebPointerEvent(event_type, e));
+diff --git a/third_party/blink/renderer/core/scroll/scrollbar_theme_aura.cc b/third_party/blink/renderer/core/scroll/scrollbar_theme_aura.cc
+index ce9a66ba4d..a3ebcc662a 100644
+--- a/third_party/blink/renderer/core/scroll/scrollbar_theme_aura.cc
++++ b/third_party/blink/renderer/core/scroll/scrollbar_theme_aura.cc
+@@ -29,6 +29,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/scroll/scrollbar_theme_aura.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "base/numerics/safe_conversions.h"
+ #include "build/build_config.h"
+@@ -141,6 +142,11 @@ int ScrollbarThemeAura::ScrollbarThickness(
+            scale_from_dip;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return static_cast<int>(kpersona.scrollbar_width *
++                            Proportion(scrollbar_width) * scale_from_dip);
++  }
+   // Horiz and Vert scrollbars are the same thickness.
+   gfx::Size scrollbar_size =
+       WebThemeEngineHelper::GetNativeThemeEngine()->GetSize(
+diff --git a/third_party/blink/renderer/core/scroll/scrollbar_theme_fluent.cc b/third_party/blink/renderer/core/scroll/scrollbar_theme_fluent.cc
+index 09df9eab1f..b434edbbcd 100644
+--- a/third_party/blink/renderer/core/scroll/scrollbar_theme_fluent.cc
++++ b/third_party/blink/renderer/core/scroll/scrollbar_theme_fluent.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/core/scroll/scrollbar_theme_fluent.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "base/numerics/safe_conversions.h"
+ #include "third_party/blink/public/common/css/forced_colors.h"
+@@ -55,6 +56,14 @@ ScrollbarThemeFluent::ScrollbarThemeFluent() {
+ int ScrollbarThemeFluent::ScrollbarThickness(
+     float scale_from_dip,
+     EScrollbarWidth scrollbar_width) const {
++  if (scrollbar_width == EScrollbarWidth::kNone) {
++    return 0;
++  }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return base::ClampRound(kpersona.scrollbar_width *
++                            Proportion(scrollbar_width) * scale_from_dip);
++  }
+   return base::ClampRound(scrollbar_track_thickness_ *
+                           Proportion(scrollbar_width) * scale_from_dip);
+ }
+@@ -114,6 +123,10 @@ gfx::Size ScrollbarThemeFluent::ButtonSize(const Scrollbar& scrollbar) const {
+ }
+ 
+ bool ScrollbarThemeFluent::UsesOverlayScrollbars() const {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return kpersona.scrollbar_width == 0;
++  }
+   return OverlayScrollbarsEnabled();
+ }
+ 
+diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.cc b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+index 270c78bfd0..feeec75042 100644
+--- a/third_party/blink/renderer/core/timezone/timezone_controller.cc
++++ b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/core/timezone/timezone_controller.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/icu/source/common/unicode/locid.h"
+ 
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+@@ -117,6 +119,7 @@ void TimeZoneController::Init() {
+   Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
+       monitor.BindNewPipeAndPassReceiver());
+   monitor->AddClient(instance().receiver_.BindNewPipeAndPassRemote());
++  SyncFromKuromiumPersona();
+ }
+ 
+ // static
+@@ -274,4 +277,41 @@ const String& TimeZoneController::GetHostTimezoneId() {
+ void TimeZoneController::ChangeTimeZoneForTesting(const String& timezone) {
+   instance().OnTimeZoneChange(timezone);
+ }
++
++// static
++void TimeZoneController::SyncFromKuromiumPersona() {
++  static uint64_t last_synced_gen = ~0ULL;
++  const uint64_t cur_gen = kuromium::GetPersonaGeneration();
++  if (cur_gen == last_synced_gen && cur_gen != 0) {
++    return;
++  }
++  const auto kpersona = kuromium::GetPersona();
++  last_synced_gen = cur_gen;
++  if (!kpersona.enabled) {
++    return;
++  }
++  if (!kpersona.Timezone().empty()) {
++    String tz = String::FromUtf8(kpersona.Timezone());
++    base::AutoLock locker(instance().lock_);
++    if (!CanonicalEquals(tz, instance().override_timezone_id_.empty()
++                                 ? GetCurrentTimezoneId()
++                                 : instance().override_timezone_id_)) {
++      if (SetIcuTimeZoneAndNotifyV8(tz)) {
++        instance().override_timezone_id_ = tz;
++      }
++    }
++  }
++  if (!kpersona.Languages().empty()) {
++    std::string_view langs = kpersona.Languages();
++    size_t comma = langs.find(',');
++    std::string primary(comma == std::string_view::npos ? langs : langs.substr(0, comma));
++    while (!primary.empty() && primary.front() == ' ') primary.erase(primary.begin());
++    while (!primary.empty() && primary.back() == ' ') primary.pop_back();
++    if (!primary.empty()) {
++      UErrorCode err = U_ZERO_ERROR;
++      icu::Locale::setDefault(icu::Locale::forLanguageTag(primary, err), err);
++    }
++  }
++}
++
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.h b/third_party/blink/renderer/core/timezone/timezone_controller.h
+index 3a64ead085..0391958729 100644
+--- a/third_party/blink/renderer/core/timezone/timezone_controller.h
++++ b/third_party/blink/renderer/core/timezone/timezone_controller.h
+@@ -77,6 +77,7 @@ class CORE_EXPORT TimeZoneController final
+   static TimeZoneOverrideResult SetTimeZoneOverride(const String& timezone_id);
+ 
+   static void ChangeTimeZoneForTesting(const String&);
++  static void SyncFromKuromiumPersona();
+ 
+  private:
+   TimeZoneController();
+diff --git a/third_party/blink/renderer/core/timing/memory_info.cc b/third_party/blink/renderer/core/timing/memory_info.cc
+index 2c2ecad0b6..989672df1e 100644
+--- a/third_party/blink/renderer/core/timing/memory_info.cc
++++ b/third_party/blink/renderer/core/timing/memory_info.cc
+@@ -29,6 +29,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/timing/memory_info.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <limits>
+ 
+@@ -99,6 +100,10 @@ class HeapSizeCache {
+       return;
+     }
+ 
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.js_heap_size_limit > 0) {
++      info_.js_heap_size_limit = static_cast<size_t>(kpersona.js_heap_size_limit);
++    }
+     info_.used_js_heap_size = QuantizeMemorySize(info_.used_js_heap_size);
+     info_.total_js_heap_size = QuantizeMemorySize(info_.total_js_heap_size);
+     info_.js_heap_size_limit = QuantizeMemorySize(info_.js_heap_size_limit);
+diff --git a/third_party/blink/renderer/modules/battery/battery_manager.cc b/third_party/blink/renderer/modules/battery/battery_manager.cc
+index 51cdc75cee..df544bd4b3 100644
+--- a/third_party/blink/renderer/modules/battery/battery_manager.cc
++++ b/third_party/blink/renderer/modules/battery/battery_manager.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/battery/battery_manager.h"
++#include <limits>
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-blink.h"
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
+@@ -80,18 +82,28 @@ ScriptPromise<BatteryManager> BatteryManager::StartRequest(
+ }
+ 
+ bool BatteryManager::charging() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) return kpersona.battery_charging != 0;
+   return battery_status_.Charging();
+ }
+ 
+ double BatteryManager::chargingTime() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.battery_charging) return 0.0;
+   return battery_status_.charging_time().InSecondsF();
+ }
+ 
+ double BatteryManager::dischargingTime() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.battery_charging) {
++    return std::numeric_limits<double>::infinity();
++  }
+   return battery_status_.discharging_time().InSecondsF();
+ }
+ 
+ double BatteryManager::level() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) return static_cast<double>(kpersona.battery_level);
+   return battery_status_.Level();
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/keyboard/keyboard_layout.cc b/third_party/blink/renderer/modules/keyboard/keyboard_layout.cc
+index e2b697b768..b6eb488fbf 100644
+--- a/third_party/blink/renderer/modules/keyboard/keyboard_layout.cc
++++ b/third_party/blink/renderer/modules/keyboard/keyboard_layout.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/keyboard/keyboard_layout.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/platform.h"
+@@ -91,6 +92,55 @@ void KeyboardLayout::GotKeyboardLayoutMap(
+   DCHECK(is_request_pending_);
+   is_request_pending_ = false;
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    HashMap<String, String> kmap;
++    const char* alpha = "abcdefghijklmnopqrstuvwxyz";
++    for (int i = 0; i < 26; ++i) {
++      char code[5] = {'K', 'e', 'y', static_cast<char>('A' + i), '\0'};
++      char val[2] = {alpha[i], '\0'};
++      kmap.Set(String::FromUtf8(std::string_view(code)), String::FromUtf8(std::string_view(val)));
++    }
++    for (int i = 0; i < 10; ++i) {
++      char code[7] = {'D', 'i', 'g', 'i', 't', static_cast<char>('0' + i), '\0'};
++      char val[2] = {static_cast<char>('0' + i), '\0'};
++      kmap.Set(String::FromUtf8(std::string_view(code)), String::FromUtf8(std::string_view(val)));
++    }
++    kmap.Set("Minus", "-");
++    kmap.Set("Equal", "=");
++    kmap.Set("BracketLeft", "[");
++    kmap.Set("BracketRight", "]");
++    kmap.Set("Backslash", "\\");
++    kmap.Set("Semicolon", ";");
++    kmap.Set("Quote", "'");
++    kmap.Set("Backquote", "`");
++    kmap.Set("Comma", ",");
++    kmap.Set("Period", ".");
++    kmap.Set("Slash", "/");
++    std::string_view lay = kpersona.KeyboardLayout();
++    if (lay == "de") {
++      kmap.Set("KeyY", "z"); kmap.Set("KeyZ", "y");
++      kmap.Set("Minus", String::FromUtf8(std::string_view("\xc3\x9f")));
++      kmap.Set("BracketLeft", String::FromUtf8(std::string_view("\xc3\xbc")));
++      kmap.Set("BracketRight", "+");
++      kmap.Set("Semicolon", String::FromUtf8(std::string_view("\xc3\xb6")));
++      kmap.Set("Quote", String::FromUtf8(std::string_view("\xc3\xa4")));
++      kmap.Set("Slash", "-");
++    } else if (lay == "fr") {
++      kmap.Set("KeyQ", "a"); kmap.Set("KeyA", "q");
++      kmap.Set("KeyW", "z"); kmap.Set("KeyZ", "w");
++      kmap.Set("KeyM", ","); kmap.Set("Semicolon", "m");
++      kmap.Set("Comma", ";"); kmap.Set("Period", ":");
++      kmap.Set("Slash", "!");
++    } else if (lay == "jp") {
++      kmap.Set("Equal", "^"); kmap.Set("BracketLeft", "@");
++      kmap.Set("BracketRight", "["); kmap.Set("Quote", ":");
++      kmap.Set("Backslash", "]");
++    }
++    layout_map_property_->Resolve(
++        MakeGarbageCollected<KeyboardLayoutMap>(kmap));
++    return;
++  }
+   switch (result->status) {
+     case mojom::blink::GetKeyboardLayoutMapStatus::kSuccess:
+       layout_map_property_->Resolve(
+diff --git a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+index f1fe983506..cffdadbff5 100644
+--- a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
++++ b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/media_capabilities/media_capabilities.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ #include <optional>
+@@ -1583,6 +1584,11 @@ void MediaCapabilities::ResolveCallbackIfReady(int callback_id) {
+   }
+ 
+   info->setSmooth(*pending_cb->db_is_smooth);
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && info->supported()) {
++    info->setSmooth(true);
++    info->setPowerEfficient(true);
++  }
+ 
+   const base::TimeDelta process_time =
+       base::TimeTicks::Now() - pending_cb->request_time;
+diff --git a/third_party/blink/renderer/modules/netinfo/network_information.cc b/third_party/blink/renderer/modules/netinfo/network_information.cc
+index 81df80e2b5..fbafa75a2e 100644
+--- a/third_party/blink/renderer/modules/netinfo/network_information.cc
++++ b/third_party/blink/renderer/modules/netinfo/network_information.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/netinfo/network_information.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <algorithm>
+ 
+@@ -111,6 +112,10 @@ double NetworkInformation::downlinkMax() const {
+ }
+ 
+ V8EffectiveConnectionType NetworkInformation::effectiveType() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    return V8EffectiveConnectionType(V8EffectiveConnectionType::Enum::k4G);
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<WebEffectiveConnectionType> override_ect =
+       GetNetworkStateNotifier().GetWebHoldbackEffectiveType();
+@@ -132,6 +137,10 @@ V8EffectiveConnectionType NetworkInformation::effectiveType() {
+ }
+ 
+ uint32_t NetworkInformation::rtt() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.network_rtt_ms > 0) {
++    return kpersona.network_rtt_ms;
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<base::TimeDelta> override_rtt =
+       GetNetworkStateNotifier().GetWebHoldbackHttpRtt();
+@@ -148,6 +157,10 @@ uint32_t NetworkInformation::rtt() {
+ }
+ 
+ double NetworkInformation::downlink() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.network_downlink_mbps > 0.0f) {
++    return static_cast<double>(kpersona.network_downlink_mbps);
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<double> override_downlink_mbps =
+       GetNetworkStateNotifier().GetWebHoldbackDownlinkThroughputMbps();
+diff --git a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+index ba3d20ad79..8416297677 100644
+--- a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
++++ b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+ 
+@@ -1110,6 +1111,12 @@ PeerConnectionDependencyFactory::CreatePortAllocator(
+           port_config.enable_nonproxied_udp = true;
+           break;
+       }
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && !kpersona.socks5_udp &&
++          kpersona.WebrtcPolicy() == "disable_non_proxied_udp") {
++        port_config.enable_multiple_routes = false;
++        port_config.enable_nonproxied_udp = false;
++      }
+ 
+       VLOG(3) << "WebRTC routing preferences: " << "policy: "
+               << ToString(webrtc_ip_handling_policy)
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc b/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
+index 3f05109844..c81e7feb13 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/peerconnection/rtc_stats_report.h"
++#include "components/kuromium/shared_state.h"
++#include "components/kuromium/webrtc_policy.h"
+ 
+ #include <cstdint>
+ #include <memory>
+@@ -535,6 +537,21 @@ RTCIceCandidateStats* ToV8Stat(
+   // Non-standard and obsolete stats.
+   SET_STAT(webrtc_stat.is_remote, v8_stat->setIsRemote);
+   SET_STAT(webrtc_stat.ip, v8_stat->setIp);
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && (!webrtc_stat.is_remote.has_value() || !*webrtc_stat.is_remote)) {
++    std::string ctype = webrtc_stat.candidate_type.has_value() ? *webrtc_stat.candidate_type : "";
++    if (webrtc_stat.address.has_value()) {
++      auto san = kuromium::SanitizeRtcStatsIp(*webrtc_stat.address, ctype, kpersona);
++      v8_stat->setAddress(san.has_value() ? String::FromUtf8(*san) : String("0.0.0.0"));
++    }
++    if (webrtc_stat.ip.has_value()) {
++      auto san = kuromium::SanitizeRtcStatsIp(*webrtc_stat.ip, ctype, kpersona);
++      v8_stat->setIp(san.has_value() ? String::FromUtf8(*san) : String("0.0.0.0"));
++    }
++    if (webrtc_stat.related_address.has_value()) {
++      v8_stat->setRelatedAddress(String("0.0.0.0"));
++    }
++  }
+   return v8_stat;
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/permissions/permissions.cc b/third_party/blink/renderer/modules/permissions/permissions.cc
+index e36c344035..232af7877a 100644
+--- a/third_party/blink/renderer/modules/permissions/permissions.cc
++++ b/third_party/blink/renderer/modules/permissions/permissions.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/permissions/permissions.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ #include <utility>
+@@ -276,6 +277,12 @@ void Permissions::TaskComplete(
+       resolver->GetExecutionContext()->IsContextDestroyed())
+     return;
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && descriptor && result &&
++      descriptor->name == mojom::blink::PermissionName::NOTIFICATIONS &&
++      result->status == mojom::blink::PermissionStatus::DENIED) {
++    result->status = mojom::blink::PermissionStatus::ASK;
++  }
+   PermissionStatusListener* listener = GetOrCreatePermissionStatusListener(
+       std::move(result), std::move(descriptor));
+   if (listener)
+diff --git a/third_party/blink/renderer/modules/screen_orientation/screen_orientation.cc b/third_party/blink/renderer/modules/screen_orientation/screen_orientation.cc
+index fce1a975e3..94c902aab3 100644
+--- a/third_party/blink/renderer/modules/screen_orientation/screen_orientation.cc
++++ b/third_party/blink/renderer/modules/screen_orientation/screen_orientation.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/screen_orientation/screen_orientation.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ 
+@@ -88,10 +89,18 @@ ExecutionContext* ScreenOrientation::GetExecutionContext() const {
+ }
+ 
+ V8OrientationType ScreenOrientation::type() const {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return V8OrientationType(V8OrientationType::Enum::kLandscapePrimary);
++  }
+   return V8OrientationType(OrientationTypeToV8Enum(type_));
+ }
+ 
+ uint16_t ScreenOrientation::angle() const {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return 0;
++  }
+   return angle_;
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+index 7bda63092a..4330702079 100644
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+@@ -48,6 +48,7 @@
+ #include <algorithm>
+ #include "base/time/time.h"
+ #include "components/kuromium/shared_state.h"
++#include "components/kuromium/speech_voices.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ 
+@@ -102,34 +103,18 @@ const HeapVector<Member<SpeechSynthesisVoice>>& SpeechSynthesis::getVoices() {
+   // Kick off initialization here to ensure voice list gets populated.
+   std::ignore = TryEnsureMojomSynthesis();
+   const auto kpersona = kuromium::GetPersona();
+-  if (kpersona.enabled && voice_list_.empty()) {
+-    struct VoiceSpec { const char* name; const char* lang; bool local; bool def; };
+-    std::vector<VoiceSpec> specs;
+-    if (kpersona.OsFamily() == "macOS") {
+-      specs = {
+-          {"Samantha", "en-US", true, true},
+-          {"Alex", "en-US", true, false},
+-          {"Daniel", "en-GB", true, false},
+-          {"Karen", "en-AU", true, false},
+-          {"Moira", "en-IE", true, false},
+-      };
+-    } else {
+-      specs = {
+-          {"Microsoft David - English (United States)", "en-US", true, true},
+-          {"Microsoft Mark - English (United States)", "en-US", true, false},
+-          {"Microsoft Zira - English (United States)", "en-US", true, false},
+-          {"Google US English", "en-US", false, false},
+-          {"Google UK English Female", "en-GB", false, false},
+-          {"Google UK English Male", "en-GB", false, false},
+-      };
+-    }
+-    for (const auto& s : specs) {
++  static thread_local uint64_t last_voice_gen = ~0ULL;
++  const uint64_t cur_gen = kuromium::GetPersonaGeneration();
++  if (kpersona.enabled && (voice_list_.empty() || cur_gen != last_voice_gen)) {
++    last_voice_gen = cur_gen;
++    voice_list_.clear();
++    for (const auto& s : kuromium::GetVoicesForPersona(kpersona)) {
+       auto mv = mojom::blink::SpeechSynthesisVoice::New();
+       mv->voice_uri = String::FromUtf8(s.name);
+       mv->name = String::FromUtf8(s.name);
+       mv->lang = String::FromUtf8(s.lang);
+-      mv->is_local_service = s.local;
+-      mv->is_default = s.def;
++      mv->is_local_service = s.is_local_service;
++      mv->is_default = s.is_default;
+       voice_list_.push_back(MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mv)));
+     }
+   }
+diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+index 815e0327ca..15e511f400 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+@@ -4842,17 +4842,29 @@ ScriptValue WebGL2RenderingContextBase::getParameter(ScriptState* script_state,
+     return ScriptValue::CreateNull(script_state->GetIsolate());
+   switch (pname) {
+     case GL_SHADING_LANGUAGE_VERSION: {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.webgl_fullparams) {
++        return WebGLAny(
++            script_state,
++            String("WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"));
++      }
+       return WebGLAny(
+           script_state,
+           StrCat({"WebGL GLSL ES 3.00 (",
+                   String(ContextGL()->GetString(GL_SHADING_LANGUAGE_VERSION)),
+                   ")"}));
+     }
+-    case GL_VERSION:
++    case GL_VERSION: {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.webgl_fullparams) {
++        return WebGLAny(script_state,
++                        String("WebGL 2.0 (OpenGL ES 3.0 Chromium)"));
++      }
+       return WebGLAny(
+           script_state,
+           StrCat({"WebGL 2.0 (", String(ContextGL()->GetString(GL_VERSION)),
+                   ")"}));
++    }
+ 
+     case GL_COPY_READ_BUFFER_BINDING:
+       return WebGLAny(script_state, bound_copy_read_buffer_.Get());
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 73748ce1a9..613bc1a4fb 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -4619,6 +4619,22 @@ WebGLShaderPrecisionFormat* WebGLRenderingContextBase::getShaderPrecisionFormat(
+   GLint precision = 0;
+   ContextGL()->GetShaderPrecisionFormat(shader_type, precision_type, range,
+                                         &precision);
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.webgl_fullparams) {
++    switch (precision_type) {
++      case GL_LOW_FLOAT:
++      case GL_MEDIUM_FLOAT:
++      case GL_HIGH_FLOAT:
++        range[0] = 127; range[1] = 127; precision = 23;
++        break;
++      case GL_LOW_INT:
++      case GL_MEDIUM_INT:
++      case GL_HIGH_INT:
++        range[0] = 31; range[1] = 30; precision = 0;
++        break;
++      default: break;
++    }
++  }
+   return MakeGarbageCollected<WebGLShaderPrecisionFormat>(range[0], range[1],
+                                                           precision);
+ }
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+index e8965b34e0..fdbeda60c9 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -127,15 +127,42 @@ GPUAdapter::GPUAdapter(
+     architecture_ = String::FromUtf8(kpersona.WebgpuArchitecture());
+     device_ = String::FromUtf8(kpersona.WebgpuDevice());
+     description_ = String::FromUtf8(kpersona.WebgpuDescription());
+-    subgroup_min_size_ = kgpu.webgpu_subgroup_min_size;
+-    subgroup_max_size_ = kgpu.webgpu_subgroup_max_size;
++    subgroup_min_size_ = kpersona.webgpu_subgroup_min_size;
++    subgroup_max_size_ = kpersona.webgpu_subgroup_max_size;
+     if (adapter_type_ == wgpu::AdapterType::CPU) {
+       adapter_type_ = wgpu::AdapterType::DiscreteGPU;
+     }
+     if (auto* lim = limits.GetLinked()) {
++      lim->maxTextureDimension1D = 16384;
+       lim->maxTextureDimension2D = kgpu.webgpu_max_texture_dimension_2d;
++      lim->maxTextureDimension3D = 2048;
++      lim->maxTextureArrayLayers = 2048;
+       lim->maxBindGroups = kgpu.webgpu_max_bind_groups;
+-      lim->maxBufferSize = kgpu.webgpu_max_buffer_size;
++      lim->maxBindingsPerBindGroup = 1000;
++      lim->maxDynamicUniformBuffersPerPipelineLayout = 8;
++      lim->maxDynamicStorageBuffersPerPipelineLayout = 4;
++      lim->maxSampledTexturesPerShaderStage = 16;
++      lim->maxSamplersPerShaderStage = 16;
++      lim->maxStorageBuffersPerShaderStage = 8;
++      lim->maxStorageTexturesPerShaderStage = 4;
++      lim->maxUniformBuffersPerShaderStage = 12;
++      lim->maxUniformBufferBindingSize = 65536;
++      lim->maxStorageBufferBindingSize =
++          std::min<uint64_t>(kpersona.webgpu_max_buffer_size, 1073741824ULL);
++      lim->minUniformBufferOffsetAlignment = 256;
++      lim->minStorageBufferOffsetAlignment = 256;
++      lim->maxVertexBuffers = 8;
++      lim->maxBufferSize = kpersona.webgpu_max_buffer_size;
++      lim->maxVertexAttributes = 16;
++      lim->maxVertexBufferArrayStride = 2048;
++      lim->maxColorAttachments = 8;
++      lim->maxColorAttachmentBytesPerSample = 32;
++      lim->maxComputeWorkgroupStorageSize = 32768;
++      lim->maxComputeInvocationsPerWorkgroup = 1024;
++      lim->maxComputeWorkgroupSizeX = 1024;
++      lim->maxComputeWorkgroupSizeY = 1024;
++      lim->maxComputeWorkgroupSizeZ = 64;
++      lim->maxComputeWorkgroupsPerDimension = 65535;
+     }
+   }
+   limits_ = MakeGarbageCollected<GPUSupportedLimits>(limits);
+-- 
+2.55.0
+

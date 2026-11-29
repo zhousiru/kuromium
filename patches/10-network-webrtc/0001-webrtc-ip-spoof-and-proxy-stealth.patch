@@ -1,0 +1,96 @@
+From c6bd050098f5918b48816fb1cb9de71bef615010 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 19:04:44 +0800
+Subject: [PATCH] Add WebRTC ICE/SDP LAN-leak protection and exit IP spoofing
+ plus Proxy-Connection header stripping
+
+---
+ net/http/http_network_transaction.cc             |  8 ++------
+ .../peerconnection/rtc_peer_connection.cc        | 16 ++++++++++++++++
+ .../peerconnection/rtc_session_description.cc    | 10 +++++++++-
+ 3 files changed, 27 insertions(+), 7 deletions(-)
+
+diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
+index 8e2b2c72be..eabf5c9d35 100644
+--- a/net/http/http_network_transaction.cc
++++ b/net/http/http_network_transaction.cc
+@@ -1452,12 +1452,8 @@ int HttpNetworkTransaction::BuildRequestHeaders(
+                              GetHostAndOptionalPort(request_->url));
+ 
+   // For compat with HTTP/1.0 servers and proxies:
+-  if (using_http_proxy_without_tunnel) {
+-    request_headers_.SetHeader(HttpRequestHeaders::kProxyConnection,
+-                               "keep-alive");
+-  } else {
+-    request_headers_.SetHeader(HttpRequestHeaders::kConnection, "keep-alive");
+-  }
++  // Kuromium proxy stealth: never emit Proxy-Connection leak header.
++  request_headers_.SetHeader(HttpRequestHeaders::kConnection, "keep-alive");
+ 
+   // Add a content length header?
+   if (request_->upload_data_stream) {
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+index 65c71ea9de..063caa255d 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+@@ -29,6 +29,8 @@
+  */
+ 
+ #include "third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.h"
++#include "components/kuromium/shared_state.h"
++#include "components/kuromium/webrtc_policy.h"
+ 
+ #include <algorithm>
+ #include <cstddef>
+@@ -2619,6 +2621,20 @@ void RTCPeerConnection::DidGenerateICECandidate(
+   DCHECK(!closed_);
+   DCHECK(GetExecutionContext()->IsContextThread());
+   DCHECK(platform_candidate);
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    auto sanitized = kuromium::FilterOrRewriteIceCandidate(
++        platform_candidate->Candidate().Utf8(), kpersona);
++    if (!sanitized.has_value()) {
++      return;
++    }
++    if (*sanitized != platform_candidate->Candidate().Utf8()) {
++      platform_candidate = MakeGarbageCollected<RTCIceCandidatePlatform>(
++          String::FromUtf8(*sanitized), platform_candidate->SdpMid(),
++          platform_candidate->SdpMLineIndex(),
++          platform_candidate->UsernameFragment(), platform_candidate->Url());
++    }
++  }
+   RTCIceCandidate* ice_candidate = RTCIceCandidate::Create(platform_candidate);
+   MaybeDispatchEvent(RTCPeerConnectionIceEvent::Create(ice_candidate));
+ }
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc b/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
+index 40d470ffc2..422cedf02d 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_session_description.cc
+@@ -44,6 +44,9 @@
+ #include "third_party/blink/renderer/platform/peerconnection/rtc_session_description_platform.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ 
++#include "components/kuromium/shared_state.h"
++#include "components/kuromium/webrtc_policy.h"
++
+ namespace blink {
+ 
+ RTCSessionDescription* RTCSessionDescription::Create(
+@@ -86,7 +89,12 @@ void RTCSessionDescription::setType(std::optional<V8RTCSdpType> type) {
+ }
+ 
+ String RTCSessionDescription::sdp() const {
+-  return platform_session_description_->Sdp();
++  String raw = platform_session_description_->Sdp();
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !raw.empty()) {
++    return String::FromUtf8(kuromium::SanitizeSdp(raw.Utf8(), kpersona));
++  }
++  return raw;
+ }
+ 
+ void RTCSessionDescription::setSdp(const String& sdp) {
+-- 
+2.55.0
+

@@ -1,0 +1,19 @@
+# Ordered list of Kuromium patches applied on top of upstream Chromium.
+# Optional "<subrepo>:" prefix targets a gclient sub-repository (e.g. v8).
+01-core/0001-wire-kuromium-component-and-ipc.patch
+02-cdp-stealth/0001-hide-navigator-webdriver.patch
+v8:02-cdp-stealth/0002-v8-inspector-runtime-stealth.patch
+03-navigator-ua/0001-unified-ua-and-client-hints.patch
+03-navigator-ua/0002-navigator-hardware-platform-lang.patch
+04-gpu-webgl-webgpu/0001-webgl-webgpu-full-coherence.patch
+05-canvas-rects/0001-canvas-and-client-rects-noise.patch
+06-fonts/0001-font-isolation-and-allowlist.patch
+07-audio-media/0001-audio-speech-mediadevices.patch
+08-screen-window/0001-screen-window-media-permissions.patch
+08-screen-window/0002-css-activetext-device-query-and-icu-locale.patch
+09-host-parity/0001-webshare-sysfonts-lineending-speech-audio-geo-input.patch
+09-host-parity/0002-accept-language-webgl-coherence-and-storage-quota.patch
+09-host-parity/0003-invariants-input-permissions-media-canvas-webrtc.patch
+10-network-webrtc/0001-webrtc-ip-spoof-and-proxy-stealth.patch
+10-network-webrtc/0002-network-dns-ipv4-and-socks5-udp.patch
+11-humanize-sdk/0001-cdp-kuromium-control-and-context-isolation.patch

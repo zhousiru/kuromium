@@ -1,0 +1,65 @@
+From 16ca76026373eaaea27c410ea4f2bde3f7858306 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 19:10:06 +0800
+Subject: [PATCH] Add Kuromium.* CDP control domain (getPersona, setPersona,
+ onRestore, human*) with per-BrowserContext isolation
+
+---
+ content/browser/BUILD.gn                     |  1 +
+ content/browser/devtools/devtools_session.cc | 21 ++++++++++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+index 5beda3489b..7378b197a2 100644
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -205,6 +205,7 @@ source_set("browser") {
+     "//components/url_formatter",
+     "//components/url_matcher",
+     "//components/url_pattern",
++    "//components/kuromium",
+     "//components/variations",
+     "//components/variations/net",
+     "//components/version_info",
+diff --git a/content/browser/devtools/devtools_session.cc b/content/browser/devtools/devtools_session.cc
+index 81b08ffd02..3b9841ab19 100644
+--- a/content/browser/devtools/devtools_session.cc
++++ b/content/browser/devtools/devtools_session.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/devtools/devtools_session.h"
++#include "components/kuromium/cdp_handler.h"
+ 
+ #include <utility>
+ #include <vector>
+@@ -379,6 +380,26 @@ void DevToolsSession::DispatchProtocolMessage(
+ void DevToolsSession::DispatchProtocolMessageInternal(
+     crdtp::Dispatchable dispatchable,
+     base::span<const uint8_t> message) {
++  {
++    std::string_view method_sv(
++        reinterpret_cast<const char*>(dispatchable.Method().data()),
++        dispatchable.Method().size());
++    if (method_sv.rfind("Kuromium.", 0) == 0) {
++      std::string json_in;
++      if (crdtp::json::ConvertCBORToJSON(crdtp::SpanFrom(message), &json_in).ok()) {
++        const void* ctx_key =
++            agent_host_ ? agent_host_->GetBrowserContext() : nullptr;
++        std::string json_resp;
++        if (kuromium::MaybeHandleCdpJsonCommand(json_in, ctx_key, &json_resp)) {
++          std::vector<uint8_t> cbor_resp;
++          if (crdtp::json::ConvertJSONToCBOR(crdtp::SpanFrom(json_resp), &cbor_resp).ok()) {
++            DispatchProtocolMessageToClient(std::move(cbor_resp));
++            return;
++          }
++        }
++      }
++    }
++  }
+   if ((browser_only_ || runtime_resume_) &&
+       crdtp::SpanEquals(crdtp::SpanFrom(kResumeMethod),
+                         dispatchable.Method())) {
+-- 
+2.55.0
+

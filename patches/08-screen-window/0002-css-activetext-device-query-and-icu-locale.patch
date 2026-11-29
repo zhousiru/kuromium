@@ -1,0 +1,181 @@
+From 1e34ae54b45646ef2e330bc6b00a8d170ff319c5 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 19:35:19 +0800
+Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
+ renderer ICU locale, and FontFace local() lookup
+
+---
+ content/renderer/BUILD.gn                     |  1 +
+ content/renderer/renderer_main.cc             | 23 +++++++++++++++++++
+ .../blink/renderer/core/css/media_values.cc   |  8 +++++++
+ .../renderer/core/layout/layout_theme.cc      | 19 +++++++++++++--
+ .../linux/font_unique_name_lookup_linux.cc    | 16 ++++++++++++-
+ 5 files changed, 64 insertions(+), 3 deletions(-)
+
+diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
+index cf78814644..0fb4a5ae00 100644
+--- a/content/renderer/BUILD.gn
++++ b/content/renderer/BUILD.gn
+@@ -238,6 +238,7 @@ target(link_target_type, "renderer") {
+     "//cc/paint",
+     "//components/discardable_memory/client",
+     "//components/input",
++    "//components/kuromium",
+     "//components/metrics",
+     "//components/metrics:single_sample_metrics",
+     "//components/performance_manager/scenario_api",
+diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
+index 3066ee6c66..7b31319312 100644
+--- a/content/renderer/renderer_main.cc
++++ b/content/renderer/renderer_main.cc
+@@ -36,6 +36,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "components/performance_manager/scenario_api/performance_scenario_memory.h"
++#include "components/kuromium/shared_state.h"
+ #include "components/startup_metric_utils/renderer/startup_metric_utils.h"
+ #include "content/child/memory_coordinator/child_memory_coordinator.h"
+ #include "content/common/content_constants_internal.h"
+@@ -181,6 +182,28 @@ int RendererMain(MainFunctionParams parameters) {
+   chromeos::system::EnableCoreSchedulingIfAvailable();
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++  {
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && !kpersona.Languages().empty()) {
++      std::string_view langs = kpersona.Languages();
++      size_t comma = langs.find(',');
++      std::string_view primary =
++          (comma == std::string_view::npos) ? langs : langs.substr(0, comma);
++      while (!primary.empty() && primary.front() == ' ') {
++        primary.remove_prefix(1);
++      }
++      while (!primary.empty() && primary.back() == ' ') {
++        primary.remove_suffix(1);
++      }
++      if (!primary.empty()) {
++        if (auto lang_tag = base::i18n::GetLanguageTagFromString(primary)) {
++          base::i18n::SetDefaultIcuLocale(
++              base::i18n::DefaultIcuLocaleSetterKey(), *lang_tag);
++        }
++      }
++    }
++  }
++
+   InitializeSkia();
+ 
+ #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_LINUX) && !BUILDFLAG(IS_CHROMEOS)
+diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
+index 71dbecafc3..d91752f7e8 100644
+--- a/third_party/blink/renderer/core/css/media_values.cc
++++ b/third_party/blink/renderer/core/css/media_values.cc
+@@ -166,6 +166,10 @@ double MediaValues::CalculateDynamicViewportHeight(LocalFrame* frame) {
+ 
+ int MediaValues::CalculateDeviceWidth(LocalFrame* frame) {
+   DCHECK(frame && frame->View() && frame->GetSettings() && frame->GetPage());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.screen_width > 0) {
++    return kpersona.screen_width;
++  }
+   const display::ScreenInfo& screen_info =
+       frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
+   int device_width = screen_info.rect.width();
+@@ -178,6 +182,10 @@ int MediaValues::CalculateDeviceWidth(LocalFrame* frame) {
+ 
+ int MediaValues::CalculateDeviceHeight(LocalFrame* frame) {
+   DCHECK(frame && frame->View() && frame->GetSettings() && frame->GetPage());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.screen_height > 0) {
++    return kpersona.screen_height;
++  }
+   const display::ScreenInfo& screen_info =
+       frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
+   int device_height = screen_info.rect.height();
+diff --git a/third_party/blink/renderer/core/layout/layout_theme.cc b/third_party/blink/renderer/core/layout/layout_theme.cc
+index 253df40084..0281cbfcfb 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme.cc
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/layout/layout_theme.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
+@@ -653,8 +654,15 @@ Color LayoutTheme::DefaultSystemColor(CSSValueID css_value_id,
+       return RuntimeEnabledFeatures::CSSAccentColorKeywordEnabled()
+                  ? GetAccentColorText(theme_info)
+                  : Color();
+-    case CSSValueID::kActivetext:
++    case CSSValueID::kActivetext: {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.OsFamily() == "Windows") {
++        return color_scheme == mojom::blink::ColorScheme::kDark
++                   ? Color::FromRGBA32(0xFF9E9EFF)
++                   : Color::FromRGBA32(0xFF0066CC);
++      }
+       return Color::FromRGBA32(0xFFFF0000);
++    }
+     case CSSValueID::kButtonborder:
+     // The following system colors were deprecated to default to ButtonBorder.
+     case CSSValueID::kActiveborder:
+@@ -787,10 +795,17 @@ Color LayoutTheme::SystemColorFromColorProvider(
+   const ui::ColorProvider* color_provider = theme_info.color_provider;
+   SkColor system_theme_color;
+   switch (css_value_id) {
+-    case CSSValueID::kActivetext:
++    case CSSValueID::kActivetext: {
++      const auto kpersona = kuromium::GetPersona();
++      if (kpersona.enabled && kpersona.OsFamily() == "Windows") {
++        return color_scheme == mojom::blink::ColorScheme::kDark
++                   ? Color::FromRGBA32(0xFF9E9EFF)
++                   : Color::FromRGBA32(0xFF0066CC);
++      }
+       system_theme_color =
+           color_provider->GetColor(ui::kColorCssSystemActiveText);
+       break;
++    }
+     case CSSValueID::kButtonface:
+     case CSSValueID::kButtonhighlight:
+     case CSSValueID::kButtonshadow:
+diff --git a/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc b/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
+index 8aae082c76..fd9e2ea22c 100644
+--- a/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
++++ b/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.h"
++#include "components/kuromium/font_policy.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "base/logging.h"
+ #include "third_party/blink/public/platform/linux/web_sandbox_support.h"
+@@ -23,10 +25,22 @@ sk_sp<SkTypeface> FontUniqueNameLookupLinux::MatchUniqueName(
+     return nullptr;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  std::string lookup_name =
++      font_unique_name.Utf8(Utf8ConversionMode::kStrict);
++  if (!kuromium::IsFontFamilyAllowed(lookup_name, kpersona)) {
++    return nullptr;
++  }
++  if (std::string mapped =
++          kuromium::MapLocalFontUniqueName(lookup_name, kpersona);
++      !mapped.empty()) {
++    lookup_name = std::move(mapped);
++  }
++
+   if (!Platform::Current()
+            ->GetSandboxSupport()
+            ->MatchFontByPostscriptNameOrFullFontName(
+-               font_unique_name.Utf8(Utf8ConversionMode::kStrict).c_str(),
++               lookup_name.c_str(),
+                &uniquely_matched_font)) {
+     return nullptr;
+   }
+-- 
+2.55.0
+

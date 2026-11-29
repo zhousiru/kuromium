@@ -1,0 +1,33 @@
+# Shared GN arguments for all Kuromium Linux x64 builds.
+
+target_os = "linux"
+target_cpu = "x64"
+
+# Disable debug assertions for realistic speed and smaller outputs.
+is_debug = false
+dcheck_always_on = false
+
+# Critical anti-detection requirement: include H.264 / AAC / MP4 codecs
+# matching Google Chrome so MediaCapabilities / canPlayType don't expose bare Chromium.
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_widevine = true
+
+# Strip unnecessary Google/Chrome-specific components.
+enable_remoting = false
+enable_reporting = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+
+# Avoid multi-GB debug symbols and massive link memory usage.
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+
+# Allow custom patches to iterate without failing on minor unused warnings.
+treat_warnings_as_errors = false
+
+# Persistent compiler cache via sccache.
+cc_wrapper = "sccache"

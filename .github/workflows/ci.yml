@@ -1,0 +1,112 @@
+name: Kuromium CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  repo-and-sdk-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Shell script syntax & ShellCheck
+        run: |
+          bash -n packaging/kuromium
+          shellcheck packaging/kuromium
+
+      - name: Validate patches/series 1-to-1 integrity & ci/invariants.yml
+        run: |
+          pip install -q pyyaml
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          root = Path(".")
+          series_entries = [
+              l.strip()
+              for l in (root / "patches" / "series").read_text(encoding="utf-8").splitlines()
+              if l.strip() and not l.strip().startswith("#")
+          ]
+          listed = set()
+          for entry in series_entries:
+              rel = entry.split(":", 1)[1].strip() if ":" in entry else entry
+              p = (root / "patches" / rel).resolve()
+              assert p.is_file(), f"Missing patch in series: {rel}"
+              listed.add(p)
+
+          on_disk = {p.resolve() for p in (root / "patches").rglob("*.patch")}
+          orphans = on_disk - listed
+          assert not orphans, f"Unlisted orphan patch files: {sorted(str(o) for o in orphans)}"
+
+          inv = yaml.safe_load((root / "ci" / "invariants.yml").read_text(encoding="utf-8"))
+          assert isinstance(inv, dict) and inv.get("invariants"), "ci/invariants.yml must define invariants"
+          print(f"Verified {len(series_entries)} patches (0 orphans) and {len(inv['invariants'])} invariants")
+          PY
+
+      - name: Hygiene guard (no personal host paths or stray legacy brand tokens)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          forbidden = re.compile(r"/home/siru|cabin-wsl|cabin-dev|\bkromium\b", re.IGNORECASE)
+          hits = []
+          for p in Path(".").rglob("*"):
+              if ".git" in p.parts or p.is_dir() or p.is_symlink():
+                  continue
+              if p == Path(".github/workflows/ci.yml"):
+                  continue
+              raw = p.read_bytes()
+              if b"\x00" in raw:
+                  continue
+              text = raw.decode("utf-8", errors="ignore")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if forbidden.search(line):
+                      hits.append(f"{p}:{lineno}: {line.strip()[:120]}")
+          assert not hits, "Forbidden tokens found:\n" + "\n".join(hits[:20])
+          print("Repo hygiene check passed")
+          PY
+
+      - name: Python syntax, Ruff lint & BrowserForge SDK smoke check
+        run: |
+          python3 -m compileall -q scripts/ sdk/python/kuromium/ tests/
+          pip install -q ruff browserforge
+          ruff check --select E9,F63,F7,F82 scripts/ sdk/python/kuromium/ tests/
+          PYTHONPATH=sdk/python python3 - <<'PY'
+          from kuromium import generate_browserforge_persona, build_launch_options
+
+          p = generate_browserforge_persona(os_name="windows", seed=12345)
+          assert p.os == "Windows"
+          assert p.deviceMemory in (2, 4, 8)
+          assert p.scrollbarWidth == 17
+          opts = build_launch_options(executable_path="/bin/true", persona=p, ipv4_only=True)
+          assert "--kuromium-ipv4-only" in opts["args"]
+          assert "--hide-scrollbars" in opts["ignore_default_args"]
+          print("Python SDK smoke check passed")
+          PY
+
+      - name: TypeScript SDK syntax & smoke check
+        run: |
+          node --experimental-strip-types -e "
+          import { buildLaunchOptions } from './sdk/js/src/index.ts';
+          const o = buildLaunchOptions({ executablePath: '/bin/true', seed: 42, ipv4Only: true });
+          if (!o.args.includes('--kuromium-ipv4-only')) throw new Error('missing --kuromium-ipv4-only');
+          if (!o.ignoreDefaultArgs.includes('--hide-scrollbars')) throw new Error('missing --hide-scrollbars');
+          console.log('TypeScript SDK smoke check passed');
+          "
+
+      - name: Ed25519 release signing roundtrip check
+        run: |
+          python3 scripts/sign_release.py keygen --private-key /tmp/ci-key.pem --public-key /tmp/ci-key.pub.pem
+          echo "deadbeef  kuromium-test.tar.zst" > /tmp/ci-SHA256SUMS
+          python3 scripts/sign_release.py sign --private-key /tmp/ci-key.pem --manifest /tmp/ci-SHA256SUMS --output /tmp/ci-SHA256SUMS.sig
+          python3 scripts/sign_release.py verify --public-key /tmp/ci-key.pub.pem --manifest /tmp/ci-SHA256SUMS --signature /tmp/ci-SHA256SUMS.sig
+          rm -f /tmp/ci-key.pem /tmp/ci-key.pub.pem /tmp/ci-SHA256SUMS /tmp/ci-SHA256SUMS.sig

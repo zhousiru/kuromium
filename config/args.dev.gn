@@ -1,0 +1,6 @@
+# Fast local iteration profile (shared libraries -> second-level incremental links).
+
+is_component_build = true
+is_official_build = false
+use_thin_lto = false
+chrome_pgo_phase = 0

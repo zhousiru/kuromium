@@ -1,0 +1,35 @@
+From 24b55e5d521108af73b73c4230560c29bd37f81e Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:52:07 +0800
+Subject: [PATCH] Hide navigator.webdriver via KuromiumPersona
+
+---
+ third_party/blink/renderer/core/frame/navigator.cc | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
+index 72964f48db..43c73f40a2 100644
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/frame/navigator.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+@@ -79,6 +80,10 @@ bool Navigator::cookieEnabled() const {
+ }
+ 
+ bool Navigator::webdriver() const {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.hide_webdriver)
++    return false;
++
+   if (RuntimeEnabledFeatures::AutomationControlledEnabled())
+     return true;
+ 
+-- 
+2.55.0
+

@@ -1,0 +1,88 @@
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <!-- Kuromium isolated FontConfig: maps 30+ Windows/macOS desktop font families
+       to bundled metric-compatible open-source fonts (Liberation, Crosextra
+       Carlito/Caladea, Croscore, URW Base35, Noto Color Emoji). -->
+  <dir>@FONTDIR@</dir>
+  <cachedir>@CACHEDIR@</cachedir>
+
+  <!-- Sans-Serif Windows & macOS families -->
+  <alias><family>Arial</family><prefer><family>Liberation Sans</family><family>Arimo</family></prefer></alias>
+  <alias><family>Arial Black</family><prefer><family>Liberation Sans</family><family>Nimbus Sans</family></prefer></alias>
+  <alias><family>Arial Narrow</family><prefer><family>Nimbus Sans Narrow</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Helvetica</family><prefer><family>Nimbus Sans</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Helvetica Neue</family><prefer><family>Nimbus Sans</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Calibri</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Segoe UI</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Segoe UI Variable</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Segoe UI Light</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Segoe UI Semibold</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Candara</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Corbel</family><prefer><family>Carlito</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Tahoma</family><prefer><family>Liberation Sans</family><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Verdana</family><prefer><family>DejaVu Sans</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Trebuchet MS</family><prefer><family>URW Gothic</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Microsoft Sans Serif</family><prefer><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Lucida Sans Unicode</family><prefer><family>DejaVu Sans</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Impact</family><prefer><family>Nimbus Sans Narrow</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Comic Sans MS</family><prefer><family>URW Gothic</family><family>Liberation Sans</family></prefer></alias>
+  <alias><family>Franklin Gothic Medium</family><prefer><family>Nimbus Sans</family><family>Liberation Sans</family></prefer></alias>
+
+  <!-- Serif Windows & macOS families -->
+  <alias><family>Times New Roman</family><prefer><family>Liberation Serif</family><family>Tinos</family></prefer></alias>
+  <alias><family>Times</family><prefer><family>Nimbus Roman</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Cambria</family><prefer><family>Caladea</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Constantia</family><prefer><family>Caladea</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Georgia</family><prefer><family>C059</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Palatino Linotype</family><prefer><family>P052</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Book Antiqua</family><prefer><family>P052</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Garamond</family><prefer><family>URW Bookman</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Segoe Print</family><prefer><family>Z003</family><family>Liberation Serif</family></prefer></alias>
+  <alias><family>Segoe Script</family><prefer><family>Z003</family><family>Liberation Serif</family></prefer></alias>
+
+  <!-- Monospace Windows & macOS families -->
+  <alias><family>Courier New</family><prefer><family>Liberation Mono</family><family>Cousine</family></prefer></alias>
+  <alias><family>Consolas</family><prefer><family>Cousine</family><family>Liberation Mono</family></prefer></alias>
+  <alias><family>Lucida Console</family><prefer><family>DejaVu Sans Mono</family><family>Liberation Mono</family></prefer></alias>
+  <alias><family>Cascadia Code</family><prefer><family>Cousine</family><family>Liberation Mono</family></prefer></alias>
+  <alias><family>Cascadia Mono</family><prefer><family>Cousine</family><family>Liberation Mono</family></prefer></alias>
+
+  <!-- Emoji & Symbol families -->
+  <alias><family>Segoe UI Emoji</family><prefer><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>Apple Color Emoji</family><prefer><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>Segoe UI Symbol</family><prefer><family>DejaVu Sans</family><family>Standard Symbols PS</family></prefer></alias>
+  <alias><family>Wingdings</family><prefer><family>D050000L</family><family>Standard Symbols PS</family></prefer></alias>
+
+  <!-- Additional Windows & Office/CJK families mapped to metric-distinct bundled faces -->
+  <alias><family>MS Gothic</family><prefer><family>DejaVu Sans Mono</family><family>Nimbus Mono PS</family></prefer></alias>
+  <alias><family>MS PGothic</family><prefer><family>DejaVu Sans</family><family>Carlito</family></prefer></alias>
+  <alias><family>MS UI Gothic</family><prefer><family>DejaVu Sans</family><family>Carlito</family></prefer></alias>
+  <alias><family>Meiryo</family><prefer><family>DejaVu Sans</family><family>Carlito</family></prefer></alias>
+  <alias><family>Yu Gothic</family><prefer><family>DejaVu Sans</family><family>Carlito</family></prefer></alias>
+  <alias><family>Malgun Gothic</family><prefer><family>DejaVu Sans</family><family>Carlito</family></prefer></alias>
+  <alias><family>MS Reference Sans Serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Cambria Math</family><prefer><family>Caladea</family></prefer></alias>
+  <alias><family>Bookman Old Style</family><prefer><family>URW Bookman</family><family>C059</family></prefer></alias>
+  <alias><family>Century</family><prefer><family>C059</family></prefer></alias>
+  <alias><family>Century Gothic</family><prefer><family>URW Gothic</family></prefer></alias>
+  <alias><family>Century Schoolbook</family><prefer><family>C059</family></prefer></alias>
+  <alias><family>Gill Sans MT</family><prefer><family>URW Gothic</family><family>Carlito</family></prefer></alias>
+  <alias><family>Haettenschweiler</family><prefer><family>Nimbus Sans Narrow</family></prefer></alias>
+  <alias><family>Lucida Bright</family><prefer><family>DejaVu Serif</family></prefer></alias>
+  <alias><family>Lucida Calligraphy</family><prefer><family>Z003</family></prefer></alias>
+  <alias><family>Lucida Fax</family><prefer><family>DejaVu Serif</family></prefer></alias>
+  <alias><family>Lucida Handwriting</family><prefer><family>Z003</family></prefer></alias>
+  <alias><family>Rockwell</family><prefer><family>URW Bookman</family></prefer></alias>
+  <alias><family>Marlett</family><prefer><family>D050000L</family></prefer></alias>
+  <alias><family>MT Extra</family><prefer><family>Standard Symbols PS</family></prefer></alias>
+  <alias><family>Wingdings 2</family><prefer><family>D050000L</family></prefer></alias>
+  <alias><family>Wingdings 3</family><prefer><family>D050000L</family></prefer></alias>
+  <alias><family>Webdings</family><prefer><family>D050000L</family></prefer></alias>
+
+  <!-- Generic fallbacks -->
+  <alias><family>sans-serif</family><prefer><family>Liberation Sans</family><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>Liberation Serif</family><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>monospace</family><prefer><family>Liberation Mono</family><family>Noto Color Emoji</family></prefer></alias>
+  <alias><family>emoji</family><prefer><family>Noto Color Emoji</family></prefer></alias>
+</fontconfig>

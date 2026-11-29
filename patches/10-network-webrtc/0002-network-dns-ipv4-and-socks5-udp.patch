@@ -1,0 +1,64 @@
+From bdd809638464b2b7e1817d0ec1d291cc93b1a646 Mon Sep 17 00:00:00 2001
+From: Kuromium Builder <builder@kuromium.local>
+Date: Sun, 29 Nov 2026 01:13:21 +0800
+Subject: [PATCH] Add unified IPv4-only DNS and IPv6 literal suppression (Wave
+ 7)
+
+---
+ net/dns/BUILD.gn                 |  3 ++-
+ net/dns/host_resolver_manager.cc | 11 ++++++++++-
+ 2 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/net/dns/BUILD.gn b/net/dns/BUILD.gn
+index 5f416202e1..6d068dc248 100644
+--- a/net/dns/BUILD.gn
++++ b/net/dns/BUILD.gn
+@@ -204,7 +204,8 @@ source_set("dns") {
+     ]
+   }
+ 
+-  deps = [ "//net:net_deps" ]
++  deps = [
++    "//components/kuromium", "//net:net_deps" ]
+ 
+   public_deps = [
+     ":dns_client",
+diff --git a/net/dns/host_resolver_manager.cc b/net/dns/host_resolver_manager.cc
+index ab286b869b..abc4c7f9a1 100644
+--- a/net/dns/host_resolver_manager.cc
++++ b/net/dns/host_resolver_manager.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "net/dns/host_resolver_manager.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -832,7 +833,10 @@ void HostResolverManager::InitializeJobKeyAndIPAddress(
+   // resolution based on a probe. Prior logic ensures that this is an automatic
+   // query, so the code requesting the resolution should be amenable to
+   // receiving an IPv6 resolution.
+-  if (!use_local_ipv6 && !is_ip && !last_ipv6_probe_result_ &&
++  if (kuromium::GetPersona().enabled && kuromium::GetPersona().ipv4_only) {
++    out_job_key.flags |= HOST_RESOLVER_DEFAULT_FAMILY_SET_DUE_TO_NO_IPV6;
++    effective_types.Remove(DnsQueryType::AAAA);
++  } else if (!use_local_ipv6 && !is_ip && !last_ipv6_probe_result_ &&
+       !ipv6_reachability_override_ &&
+       // TODO(crbug.com/519138300): Until we support non-default network
+       // IPv6 connectivity checks, always assume IPv6 connectivity.
+@@ -909,6 +913,11 @@ HostCache::Entry HostResolverManager::ResolveLocally(
+   }
+ 
+   if (ip_address.IsValid()) {
++    if (ip_address.IsIPv6() && !ip_address.IsLoopback() &&
++        kuromium::GetPersona().enabled && kuromium::GetPersona().ipv4_only) {
++      return HostCache::Entry(ERR_NAME_NOT_RESOLVED,
++                              HostCache::Entry::SOURCE_UNKNOWN);
++    }
+     // Use NAT64Task for IPv4 literal when the network is IPv6 only.
+     if (HostResolver::MayUseNAT64ForIPv4Literal(job_key.flags, source,
+                                                 ip_address) &&
+-- 
+2.55.0
+

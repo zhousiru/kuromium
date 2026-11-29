@@ -1,0 +1,81 @@
+From aa8b90a2715fe4f055e1a64e6e65230b576d82b5 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:52:09 +0800
+Subject: [PATCH] Prevent side-effectful getter and Error.prepareStackTrace
+ leaks in V8 Inspector
+
+---
+ src/inspector/v8-runtime-agent-impl.cc |  4 ++-
+ src/inspector/value-mirror.cc          | 35 ++++++++------------------
+ 2 files changed, 14 insertions(+), 25 deletions(-)
+
+diff --git a/src/inspector/v8-runtime-agent-impl.cc b/src/inspector/v8-runtime-agent-impl.cc
+index ac4cd7f1..1fa94300 100644
+--- a/src/inspector/v8-runtime-agent-impl.cc
++++ b/src/inspector/v8-runtime-agent-impl.cc
+@@ -1242,7 +1242,9 @@ void V8RuntimeAgentImpl::inspect(
+ }
+ 
+ void V8RuntimeAgentImpl::messageAdded(V8ConsoleMessage* message) {
+-  if (m_enabled) reportMessage(message, true);
++  // Kuromium CDP stealth: avoid side-effectful object preview generation on
++  // console.debug/log while Runtime.enable is active.
++  if (m_enabled) reportMessage(message, false);
+ }
+ 
+ bool V8RuntimeAgentImpl::reportMessage(V8ConsoleMessage* message,
+diff --git a/src/inspector/value-mirror.cc b/src/inspector/value-mirror.cc
+index e4df20d9..030b6d33 100644
+--- a/src/inspector/value-mirror.cc
++++ b/src/inspector/value-mirror.cc
+@@ -333,36 +333,23 @@ v8::MaybeLocal<v8::Value> getErrorProperty(v8::Local<v8::Context> context,
+   v8::TryCatch tryCatch(isolate);
+   v8::MicrotasksScope microtasksScope(context,
+                                       v8::MicrotasksScope::kDoNotRunMicrotasks);
+-  v8::Local<v8::Value> descriptor;
+-  if (!object->GetOwnPropertyDescriptor(context, name).ToLocal(&descriptor)) {
+-    return v8::MaybeLocal<v8::Value>();
+-  }
+-  if (!descriptor->IsObject()) return object->Get(context, name);
+-
+-  v8::Local<v8::Object> descriptorObject = descriptor.As<v8::Object>();
+-  v8::Maybe<bool> hasGet =
+-      descriptorObject->HasOwnProperty(context, toV8String(isolate, "get"));
+-  if (hasGet.IsNothing()) {
+-    return v8::MaybeLocal<v8::Value>();
+-  }
+-  if (!hasGet.FromJust()) {
+-    return object->Get(context, name);
+-  }
+-  if (v8::debug::SideEffectCheckScope::IsActive(isolate)) {
++  // Kuromium CDP stealth: never evaluate stack (triggers Error.prepareStackTrace)
++  // or invoke accessor/prototype getters during console/Runtime.enable inspection.
++  if (name->StringEquals(toV8String(isolate, "stack"))) {
+     return v8::MaybeLocal<v8::Value>();
+   }
+-  v8::Local<v8::Value> getDescriptor;
+-  if (!descriptorObject->Get(context, toV8String(isolate, "get"))
+-           .ToLocal(&getDescriptor)) {
++  v8::Local<v8::Value> descriptor;
++  if (!object->GetOwnPropertyDescriptor(context, name).ToLocal(&descriptor) ||
++      !descriptor->IsObject()) {
+     return v8::MaybeLocal<v8::Value>();
+   }
+-
+-  if (!getDescriptor->IsFunction() ||
+-      !isBuiltinGetter(getDescriptor.As<v8::Function>())) {
++  v8::Local<v8::Object> descriptorObject = descriptor.As<v8::Object>();
++  v8::Maybe<bool> hasValue =
++      descriptorObject->HasOwnProperty(context, toV8String(isolate, "value"));
++  if (hasValue.IsNothing() || !hasValue.FromJust()) {
+     return v8::MaybeLocal<v8::Value>();
+   }
+-
+-  return object->Get(context, name);
++  return descriptorObject->Get(context, toV8String(isolate, "value"));
+ }
+ 
+ // Build a description from an exception using the following pattern:
+-- 
+2.55.0
+

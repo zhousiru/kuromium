@@ -1,0 +1,164 @@
+From 5ee31c53963ae418874f6aac58949afcdb659235 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:52:06 +0800
+Subject: [PATCH] Wire components/kuromium GN deps, memfd IPC, and CLI scrubber
+
+---
+ chrome/BUILD.gn                                       |  1 +
+ chrome/app/chrome_main_delegate.cc                    |  4 ++++
+ chrome/browser/BUILD.gn                               |  2 ++
+ chrome/browser/chrome_content_browser_client.cc       | 11 +++++++++++
+ components/embedder_support/BUILD.gn                  |  1 +
+ .../browser/renderer_host/render_process_host_impl.cc |  1 -
+ third_party/blink/renderer/core/BUILD.gn              |  1 +
+ third_party/blink/renderer/modules/BUILD.gn           |  1 +
+ 8 files changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index 06bfcf5a90..ef4693229e 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -313,6 +313,7 @@ if (!is_android && !is_mac) {
+         "//chrome/browser:startup_data",
+         "//chrome/browser/lifetime",
+         "//chrome/common:version_header",
++        "//components/kuromium",
+ 
+         # For the sampling profiler.
+         "//chrome/common/profiler",
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index 33a3b3844a..072fb43a9d 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/app/chrome_main_delegate.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+ 
+@@ -1230,6 +1231,9 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+ 
+ #if !defined(BUILDING_CHROME_RENDERER)
+   const bool is_browser = !command_line.HasSwitch(switches::kProcessType);
++  if (is_browser) {
++    kuromium::InitBrowserPersona(base::CommandLine::ForCurrentProcess());
++  }
+ #if BUILDFLAG(IS_WIN)
+   if (is_browser) {
+     CHECK(!command_line.HasSwitch(switches::kChildModuleVersion));
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index f0f529901a..5699a0ebf8 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -306,6 +306,7 @@ source_set("chrome_content_browser_client") {
+   public = [ "chrome_content_browser_client.h" ]
+   deps = [
+     ":startup_data",
++    "//components/kuromium",
+     "//base",
+     "//chrome/common:mojo_bindings",
+     "//components/file_access",
+@@ -1320,6 +1321,7 @@ source_set("core") {
+     "//components/dom_distiller/content/common/mojom",
+     "//components/embedder_support",
+     "//components/embedder_support:content_settings",
++    "//components/kuromium",
+     "//components/embedder_support:user_agent",
+     "//components/enterprise/connectors:mojom",
+     "//components/enterprise/data_controls/content/browser",
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 565bd580ba..b78b7458da 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/chrome_content_browser_client.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <algorithm>
+ #include <iterator>
+@@ -1878,6 +1879,8 @@ bool ChromeContentBrowserClient::AllowGpuLaunchRetryOnIOThread() {
+ 
+ void ChromeContentBrowserClient::RenderProcessWillLaunch(
+     content::RenderProcessHost* host) {
++  kuromium::BindChildProcessToContext(host->GetDeprecatedID(),
++                                     host->GetBrowserContext());
+   Profile* profile = Profile::FromBrowserContext(host->GetBrowserContext());
+ 
+   WebRtcLoggingController::AttachToRenderProcessHost(host);
+@@ -3377,6 +3380,10 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
+ 
+ std::string ChromeContentBrowserClient::GetAcceptLangs(
+     content::BrowserContext* context) {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.Languages().empty()) {
++    return std::string(kpersona.Languages());
++  }
+   Profile* profile = Profile::FromBrowserContext(context);
+   return profile->GetPrefs()->GetString(language::prefs::kAcceptLanguages);
+ }
+@@ -5403,6 +5410,10 @@ void ChromeContentBrowserClient::GetAdditionalMappedFilesForChildProcess(
+   if (crash_signal_fd >= 0) {
+     mappings->Share(kCrashDumpSignal, crash_signal_fd);
+   }
++  int kuromium_fd = kuromium::GetShmFdForChildProcess(child_process_id);
++  if (kuromium_fd >= 0) {
++    mappings->Share(kuromium::kPersonaDescriptorKey, kuromium_fd);
++  }
+ #endif  // BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX) ||
+         // BUILDFLAG(IS_CHROMEOS)
+ }
+diff --git a/components/embedder_support/BUILD.gn b/components/embedder_support/BUILD.gn
+index 4fcfc8913e..e194085fda 100644
+--- a/components/embedder_support/BUILD.gn
++++ b/components/embedder_support/BUILD.gn
+@@ -58,6 +58,7 @@ static_library("user_agent") {
+   deps = [
+     ":embedder_support",
+     "//build:branding_buildflags",
++    "//components/kuromium",
+     "//components/version_info",
+     "//net",
+     "//third_party/blink/public/common:headers",
+diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
+index 232d1c239d..c4ae7407ef 100644
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -3942,7 +3942,6 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(
+       switches::kDisableV8IdleTasks,
+       switches::kDisableVideoCaptureUseGpuMemoryBuffer,
+       switches::kDomAutomationController,
+-      switches::kEnableAutomation,
+       switches::kEnableExperimentalAccessibilityLabelsDebugging,
+       switches::kEnableExperimentalWebPlatformFeatures,
+       switches::kEnableBlinkTestFeatures,
+diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
+index a96e9c9df2..00d7a6987a 100644
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -411,6 +411,7 @@ component("core") {
+     ":make_deprecation_info",
+     ":xml_ffi",
+     "//base",
++    "//components/kuromium",
+     "//components/paint_preview/common",
+     "//components/performance_manager/public/mojom:mojom_blink",
+     "//components/shared_highlighting/core/common",
+diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
+index 9b0b898bde..629942f242 100644
+--- a/third_party/blink/renderer/modules/BUILD.gn
++++ b/third_party/blink/renderer/modules/BUILD.gn
+@@ -207,6 +207,7 @@ component("modules") {
+     ":make_modules_generated",
+     "//build:android_buildflags",
+     "//cc",
++    "//components/kuromium",
+     "//components/webrtc:thread_wrapper",
+     "//gin",
+     "//net",
+-- 
+2.55.0
+

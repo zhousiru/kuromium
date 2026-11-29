@@ -1,0 +1,175 @@
+From e4f5ca1c67b294bb5e9680915a3f42c6204a43a0 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:58:43 +0800
+Subject: [PATCH] Spoof WebGL1/2 vendor, renderer, full params, extensions,
+ readPixels and WebGPU adapter info/limits
+
+---
+ .../webgl/webgl_rendering_context_base.cc     | 67 +++++++++++++++++++
+ .../renderer/modules/webgpu/gpu_adapter.cc    | 22 +++++-
+ v8                                            |  2 +-
+ 3 files changed, 89 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 1a00418d11..5ed1bd1f76 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -24,6 +24,10 @@
+  */
+ 
+ #include "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h"
++#include <algorithm>
++#include "components/kuromium/gpu_profiles.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <inttypes.h>
+ 
+@@ -4295,6 +4299,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        const auto kpersona = kuromium::GetPersona();
++        if (kpersona.enabled && !kpersona.WebglRenderer().empty()) {
++          return WebGLAny(script_state,
++                          String::FromUtf8(kpersona.WebglRenderer()));
++        }
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_RENDERER)));
+       }
+@@ -4304,6 +4313,11 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        const auto kpersona = kuromium::GetPersona();
++        if (kpersona.enabled && !kpersona.WebglVendor().empty()) {
++          return WebGLAny(script_state,
++                          String::FromUtf8(kpersona.WebglVendor()));
++        }
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_VENDOR)));
+       }
+@@ -4622,6 +4636,22 @@ WebGLRenderingContextBase::getSupportedExtensions() {
+     return std::nullopt;
+ 
+   Vector<String> result;
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.webgl_fullparams) {
++    const auto allowed = kuromium::GetWebGlExtensionsForProfile(
++        kpersona.gpu_profile_id, IsWebGL2());
++    for (const std::string& ext_name : allowed) {
++      String blink_name = String::FromUtf8(ext_name);
++      for (ExtensionTracker* tracker : extensions_) {
++        if (ExtensionSupportedAndAllowed(tracker) &&
++            tracker->ExtensionName() == blink_name) {
++          result.push_back(blink_name);
++          break;
++        }
++      }
++    }
++    return result;
++  }
+ 
+   for (ExtensionTracker* tracker : extensions_) {
+     if (ExtensionSupportedAndAllowed(tracker)) {
+@@ -5452,6 +5482,20 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+       return;
+     }
+     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.webgl_seed != 0 &&
++        format == GL_RGBA && type == GL_UNSIGNED_BYTE &&
++        data && width > 0 && height > 0) {
++      std::string origin_str;
++      if (Host() && Host()->GetTopExecutionContext() &&
++          Host()->GetTopExecutionContext()->GetSecurityOrigin()) {
++        origin_str = Host()->GetTopExecutionContext()->GetSecurityOrigin()->ToString().Utf8();
++      }
++      kuromium::ApplyCanvasNoiseRGBA(
++          static_cast<uint8_t*>(data), width, height,
++          static_cast<size_t>(width) * 4U, x, y,
++          kpersona.webgl_seed, origin_str);
++    }
+   }
+ }
+ 
+@@ -8046,6 +8090,29 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+     GLenum pname) {
+   GLint value = 0;
+   if (!isContextLost()) {
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.webgl_fullparams) {
++      const auto& gpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++      switch (pname) {
++        case GL_MAX_TEXTURE_SIZE: return WebGLAny(script_state, gpu.max_texture_size);
++        case GL_MAX_CUBE_MAP_TEXTURE_SIZE: return WebGLAny(script_state, gpu.max_cube_map_texture_size);
++        case GL_MAX_RENDERBUFFER_SIZE: return WebGLAny(script_state, gpu.max_renderbuffer_size);
++        case GL_MAX_VERTEX_ATTRIBS: return WebGLAny(script_state, gpu.max_vertex_attribs);
++        case GL_MAX_VERTEX_UNIFORM_VECTORS: return WebGLAny(script_state, gpu.max_vertex_uniform_vectors);
++        case GL_MAX_VARYING_VECTORS: return WebGLAny(script_state, gpu.max_varying_vectors);
++        case GL_MAX_FRAGMENT_UNIFORM_VECTORS: return WebGLAny(script_state, gpu.max_fragment_uniform_vectors);
++        case GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS: return WebGLAny(script_state, gpu.max_vertex_texture_image_units);
++        case GL_MAX_TEXTURE_IMAGE_UNITS: return WebGLAny(script_state, gpu.max_texture_image_units);
++        case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS: return WebGLAny(script_state, gpu.max_combined_texture_image_units);
++        case GL_MAX_3D_TEXTURE_SIZE: return WebGLAny(script_state, gpu.max_3d_texture_size);
++        case GL_MAX_ARRAY_TEXTURE_LAYERS: return WebGLAny(script_state, gpu.max_array_texture_layers);
++        case GL_MAX_SAMPLES: return WebGLAny(script_state, gpu.max_samples);
++        case GL_MAX_COLOR_ATTACHMENTS: return WebGLAny(script_state, gpu.max_color_attachments);
++        case GL_MAX_DRAW_BUFFERS: return WebGLAny(script_state, gpu.max_draw_buffers);
++        case GL_MAX_UNIFORM_BUFFER_BINDINGS: return WebGLAny(script_state, gpu.max_uniform_buffer_bindings);
++        default: break;
++      }
++    }
+     ContextGL()->GetIntegerv(pname, &value);
+     switch (pname) {
+       case GL_IMPLEMENTATION_COLOR_READ_FORMAT:
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+index 5d35a355c7..e8965b34e0 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/webgpu/gpu_adapter.h"
++#include "components/kuromium/gpu_profiles.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+@@ -118,6 +120,24 @@ GPUAdapter::GPUAdapter(
+ 
+   GPUSupportedLimits::ComboLimits limits;
+   GetHandle().GetLimits(limits.GetLinked());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    const auto& kgpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++    vendor_ = String::FromUtf8(kpersona.WebgpuVendor());
++    architecture_ = String::FromUtf8(kpersona.WebgpuArchitecture());
++    device_ = String::FromUtf8(kpersona.WebgpuDevice());
++    description_ = String::FromUtf8(kpersona.WebgpuDescription());
++    subgroup_min_size_ = kgpu.webgpu_subgroup_min_size;
++    subgroup_max_size_ = kgpu.webgpu_subgroup_max_size;
++    if (adapter_type_ == wgpu::AdapterType::CPU) {
++      adapter_type_ = wgpu::AdapterType::DiscreteGPU;
++    }
++    if (auto* lim = limits.GetLinked()) {
++      lim->maxTextureDimension2D = kgpu.webgpu_max_texture_dimension_2d;
++      lim->maxBindGroups = kgpu.webgpu_max_bind_groups;
++      lim->maxBufferSize = kgpu.webgpu_max_buffer_size;
++    }
++  }
+   limits_ = MakeGarbageCollected<GPUSupportedLimits>(limits);
+ 
+   info_ = CreateAdapterInfoForAdapter();
+@@ -146,7 +166,7 @@ GPUAdapterInfo* GPUAdapter::CreateAdapterInfoForAdapter() {
+   } else {
+     info = MakeGarbageCollected<GPUAdapterInfo>(
+         vendor_, architecture_, subgroup_min_size_, subgroup_max_size_,
+-        is_fallback_adapter);
++        is_fallback_adapter, device_, description_);
+   }
+ 
+   // SAFETY: Required from caller
+-- 
+2.55.0
+

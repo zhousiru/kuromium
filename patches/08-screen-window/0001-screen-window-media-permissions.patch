@@ -1,0 +1,160 @@
+From 17407487c7d78bab84765c5f91a1616b57d04413 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 19:04:43 +0800
+Subject: [PATCH] Spoof screen dimensions, outer window chrome, DPR, desktop
+ pointer/hover media queries, and Notification permission
+
+---
+ .../blink/renderer/core/css/media_values.cc        | 10 ++++++++++
+ .../blink/renderer/core/frame/local_dom_window.cc  | 14 +++++++++++++-
+ third_party/blink/renderer/core/frame/screen.cc    | 14 ++++++++++++++
+ .../renderer/modules/notifications/notification.cc |  6 ++++++
+ 4 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
+index 8d4c98859d..71dbecafc3 100644
+--- a/third_party/blink/renderer/core/css/media_values.cc
++++ b/third_party/blink/renderer/core/css/media_values.cc
+@@ -31,6 +31,8 @@
+ #include "ui/base/mojom/window_show_state.mojom-blink.h"
+ #include "ui/display/screen_info.h"
+ 
++#include "components/kuromium/shared_state.h"
++
+ namespace blink {
+ 
+ ForcedColors CSSValueIDToForcedColors(CSSValueID id) {
+@@ -353,6 +355,10 @@ mojom::blink::PointerType MediaValues::CalculatePrimaryPointerType(
+     LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return mojom::blink::PointerType::kPointerFineType;
++  }
+   return frame->GetSettings()->GetPrimaryPointerType();
+ }
+ 
+@@ -366,6 +372,10 @@ mojom::blink::HoverType MediaValues::CalculatePrimaryHoverType(
+     LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.ua_mobile) {
++    return mojom::blink::HoverType::kHoverHoverType;
++  }
+   return frame->GetSettings()->GetPrimaryHoverType();
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+index 3c8005efb9..094638667a 100644
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ #include <optional>
+@@ -1721,6 +1722,10 @@ int LocalDOMWindow::outerHeight() const {
+     height = static_cast<int>(lroundf(
+         height * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
+   }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && height <= innerHeight()) {
++    return innerHeight() + kpersona.outer_height_delta;
++  }
+   return height;
+ }
+ 
+@@ -1753,6 +1758,10 @@ int LocalDOMWindow::outerWidth() const {
+     width = static_cast<int>(lroundf(
+         width * chrome_client.GetScreenInfo(*frame).text_scale_multiplier));
+   }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && width <= innerWidth()) {
++    return innerWidth() + kpersona.outer_width_delta;
++  }
+   return width;
+ }
+ 
+@@ -1963,7 +1972,10 @@ double LocalDOMWindow::devicePixelRatio() const {
+   if (!GetFrame()) {
+     return 0.0;
+   }
+-
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.device_pixel_ratio > 0.0f) {
++    return static_cast<double>(kpersona.device_pixel_ratio);
++  }
+   return GetFrame()->DevicePixelRatio();
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/screen.cc b/third_party/blink/renderer/core/frame/screen.cc
+index ed5028943e..b788603fb2 100644
+--- a/third_party/blink/renderer/core/frame/screen.cc
++++ b/third_party/blink/renderer/core/frame/screen.cc
+@@ -39,6 +39,8 @@
+ #include "ui/display/screen_info.h"
+ #include "ui/display/screen_infos.h"
+ 
++#include "components/kuromium/shared_state.h"
++
+ namespace blink {
+ 
+ Screen::Screen(LocalDOMWindow* window, int64_t display_id)
+@@ -109,6 +111,10 @@ unsigned Screen::colorDepth() const {
+   if (!DomWindow()) {
+     return unknown_color_depth;
+   }
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.color_depth > 0) {
++    return static_cast<unsigned>(kpersona.color_depth);
++  }
+   return GetScreenInfo().depth == 0
+              ? unknown_color_depth
+              : base::saturated_cast<unsigned>(GetScreenInfo().depth);
+@@ -172,6 +178,14 @@ bool Screen::isExtended() const {
+ gfx::Rect Screen::GetRect(bool available) const {
+   if (!DomWindow())
+     return gfx::Rect();
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.screen_width > 0 && kpersona.screen_height > 0) {
++    if (available) {
++      return gfx::Rect(kpersona.avail_left, kpersona.avail_top,
++                       kpersona.avail_width, kpersona.avail_height);
++    }
++    return gfx::Rect(0, 0, kpersona.screen_width, kpersona.screen_height);
++  }
+   LocalFrame* frame = DomWindow()->GetFrame();
+   const display::ScreenInfo& screen_info = GetScreenInfo();
+   gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
+diff --git a/third_party/blink/renderer/modules/notifications/notification.cc b/third_party/blink/renderer/modules/notifications/notification.cc
+index 0a1f9dbbbb..a29899872d 100644
+--- a/third_party/blink/renderer/modules/notifications/notification.cc
++++ b/third_party/blink/renderer/modules/notifications/notification.cc
+@@ -65,6 +65,8 @@
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
+ 
++#include "components/kuromium/shared_state.h"
++
+ namespace blink {
+ 
+ Notification* Notification::Create(ExecutionContext* context,
+@@ -451,6 +453,10 @@ V8NotificationPermission Notification::permission(ExecutionContext* context) {
+       status = mojom::blink::PermissionStatus::DENIED;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && status == mojom::blink::PermissionStatus::DENIED) {
++    return V8NotificationPermission(V8NotificationPermission::Enum::kDefault);
++  }
+   return V8NotificationPermission(PermissionToV8Enum(status));
+ }
+ 
+-- 
+2.55.0
+

@@ -1,0 +1,16 @@
+# Local build outputs & caches (heavy workspace lives outside repo by default)
+workspace/
+dist/
+.cache/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+*.tar.zst
+*.tar.xz
+*.sha256
+*.sig
+.DS_Store

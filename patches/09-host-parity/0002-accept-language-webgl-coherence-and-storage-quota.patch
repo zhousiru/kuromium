@@ -1,0 +1,268 @@
+From cf2e933b655aae07d27f07d71e95489a3c09ad38 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 20:35:00 +0800
+Subject: [PATCH] Fix HTTP Accept-Language parity, WebGL1/2 D3D11/Metal
+ coherence, and non-incognito storage quota
+
+---
+ .../net/profile_network_context_service.cc    |  6 ++++
+ .../modules/quota/deprecated_storage_quota.cc | 20 +++++++++++++
+ .../renderer/modules/quota/storage_manager.cc | 11 +++++++
+ .../webgl/webgl2_rendering_context_base.cc    | 20 +++++++++++++
+ .../modules/webgl/webgl_debug_shaders.cc      | 11 +++++--
+ .../webgl/webgl_rendering_context_base.cc     | 38 +++++++++++++++++++
+ 6 files changed, 104 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index ec1e9b7c18..2182b4a339 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/net/profile_network_context_service.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ #include <optional>
+@@ -711,6 +712,11 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
+ }
+ 
+ std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
++  const auto kpersona = kuromium::GetContextPersona(profile_);
++  if (kpersona.enabled && !kpersona.Languages().empty()) {
++    return net::HttpUtil::GenerateAcceptLanguageHeader(
++        std::string(kpersona.Languages()));
++  }
+   return ComputeAcceptLanguageFromPref(
+       content::ReduceAcceptLanguageUtils::GetLanguagesWithMaxCount(
+           profile_->IsOffTheRecord() ? language::GetIncognitoLanguageList(
+diff --git a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc b/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
+index 0000000000..1111111111 100644
+--- a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
++++ b/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
+@@ -30,6 +30,8 @@
+ 
+ #include "third_party/blink/renderer/modules/quota/deprecated_storage_quota.h"
+ 
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
+ #include <algorithm>
+ 
+ #include "base/location.h"
+@@ -72,6 +74,15 @@ void DeprecatedQueryStorageUsageAndQuotaCallback(
+     return;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && quota_in_bytes > 0 &&
++      quota_in_bytes <= 10737418240LL) {
++    // Match navigator.storage.estimate() non-incognito desktop SSD quota.
++    const uint64_t gib =
++        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
++    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
++  }
++
+   if (success_callback) {
+     success_callback->InvokeAndReportException(nullptr, usage_in_bytes,
+                                                quota_in_bytes);
+@@ -93,6 +104,14 @@ void RequestStorageQuotaCallback(V8StorageQuotaCallback* success_callback,
+     return;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && quota_in_bytes > 0 &&
++      quota_in_bytes <= 10737418240LL) {
++    const uint64_t gib =
++        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
++    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
++  }
++
+   if (success_callback) {
+     success_callback->InvokeAndReportException(
+         nullptr,
+diff --git a/third_party/blink/renderer/modules/quota/storage_manager.cc b/third_party/blink/renderer/modules/quota/storage_manager.cc
+index ef1c723ac2..20c1c4a3d7 100644
+--- a/third_party/blink/renderer/modules/quota/storage_manager.cc
++++ b/third_party/blink/renderer/modules/quota/storage_manager.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/quota/storage_manager.h"
++#include "components/kuromium/noise.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "third_party/blink/public/mojom/permissions/permission_status.mojom-blink.h"
+@@ -68,6 +70,15 @@ void QueryStorageUsageAndQuotaCallback(
+     return;
+   }
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && quota_in_bytes > 0 &&
++      quota_in_bytes <= 10737418240LL) {
++    // Replace Chromium's hardcoded 10 GiB off-the-record quota with a
++    // deterministic per-seed desktop SSD quota (~180-560 GiB).
++    const uint64_t gib =
++        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
++    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
++  }
+   StorageEstimate* estimate = StorageEstimate::Create();
+   estimate->setUsage(usage_in_bytes);
+   estimate->setQuota(quota_in_bytes);
+diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+index 0000000000..1111111111 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.h"
++#include "components/kuromium/gpu_profiles.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ 
+@@ -5055,8 +5057,30 @@ ScriptValue WebGL2RenderingContextBase::GetInt64Parameter(
+     ScriptState* script_state,
+     GLenum pname) {
+   GLint64 value = 0;
+-  if (!isContextLost())
++  if (!isContextLost()) {
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.webgl_fullparams) {
++      const auto& gpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++      switch (pname) {
++        case GL_MAX_ELEMENT_INDEX:
++          value = static_cast<GLint64>(4294967294LL);
++          return WebGLAny(script_state, value);
++        case GL_MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS:
++          value = static_cast<GLint64>(
++              static_cast<int64_t>(gpu.max_vertex_uniform_vectors) * 4 +
++              12 * 16384);
++          return WebGLAny(script_state, value);
++        case GL_MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS:
++          value = static_cast<GLint64>(
++              static_cast<int64_t>(gpu.max_fragment_uniform_vectors) * 4 +
++              12 * 16384);
++          return WebGLAny(script_state, value);
++        default:
++          break;
++      }
++    }
+     ContextGL()->GetInteger64v(pname, &value);
++  }
+   return WebGLAny(script_state, value);
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc b/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
+index 0bd94e997d..8667fd30fe 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/modules/webgl/webgl_debug_shaders.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/renderer/modules/webgl/gl_string_query.h"
+ #include "third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.h"
+@@ -51,8 +52,17 @@ String WebGLDebugShaders::getTranslatedShaderSource(WebGLShader* shader) {
+                                              shader))
+     return "";
+   GLStringQuery query(scoped.Context()->ContextGL());
+-  return query.Run<GLStringQuery::TranslatedShaderSourceANGLE>(
+-      shader->Object());
++  String translated =
++      query.Run<GLStringQuery::TranslatedShaderSourceANGLE>(shader->Object());
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && !kpersona.WebglRenderer().empty()) {
++    std::string utf8 = translated.Utf8();
++    if (utf8.find("SPIR-V") != std::string::npos ||
++        utf8.find("SwiftShader") != std::string::npos) {
++      return String("");
++    }
++  }
++  return translated;
+ }
+ 
+ bool WebGLDebugShaders::Supported(WebGLRenderingContextBase* context) {
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 5ed1bd1f76..68810caa1d 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -8080,6 +8080,15 @@ ScriptValue WebGLRenderingContextBase::GetFloatParameter(
+     GLenum pname) {
+   GLfloat value = 0;
+   if (!isContextLost()) {
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.webgl_fullparams) {
++      switch (pname) {
++        case GL_MAX_TEXTURE_LOD_BIAS:
++          return WebGLAny(script_state, static_cast<GLfloat>(2.0f));
++        default:
++          break;
++      }
++    }
+     ContextGL()->GetFloatv(pname, &value);
+   }
+   return WebGLAny(script_state, value);
+@@ -8110,6 +8119,15 @@ ScriptValue WebGLRenderingContextBase::GetIntParameter(
+         case GL_MAX_COLOR_ATTACHMENTS: return WebGLAny(script_state, gpu.max_color_attachments);
+         case GL_MAX_DRAW_BUFFERS: return WebGLAny(script_state, gpu.max_draw_buffers);
+         case GL_MAX_UNIFORM_BUFFER_BINDINGS: return WebGLAny(script_state, gpu.max_uniform_buffer_bindings);
++        case GL_MAX_VERTEX_UNIFORM_COMPONENTS: return WebGLAny(script_state, gpu.max_vertex_uniform_vectors * 4);
++        case GL_MAX_FRAGMENT_UNIFORM_COMPONENTS: return WebGLAny(script_state, gpu.max_fragment_uniform_vectors * 4);
++        case GL_MAX_VARYING_COMPONENTS:
++        case GL_MAX_VERTEX_OUTPUT_COMPONENTS:
++        case GL_MAX_FRAGMENT_INPUT_COMPONENTS: return WebGLAny(script_state, gpu.max_varying_vectors * 4);
++        case GL_MAX_VERTEX_UNIFORM_BLOCKS: return WebGLAny(script_state, 12);
++        case GL_MAX_FRAGMENT_UNIFORM_BLOCKS: return WebGLAny(script_state, 12);
++        case GL_MAX_COMBINED_UNIFORM_BLOCKS: return WebGLAny(script_state, 24);
++        case GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: return WebGLAny(script_state, 64);
+         default: break;
+       }
+     }
+@@ -8155,9 +8173,24 @@ ScriptValue WebGLRenderingContextBase::GetWebGLFloatArrayParameter(
+   if (!isContextLost())
+     ContextGL()->GetFloatv(pname, value.data());
+   unsigned length = 0;
++  const auto kpersona = kuromium::GetPersona();
+   switch (pname) {
+     case GL_ALIASED_POINT_SIZE_RANGE:
++      length = 2;
++      if (kpersona.enabled && kpersona.webgl_fullparams) {
++        const auto& gpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++        value[0] = gpu.aliased_point_size_min;
++        value[1] = gpu.aliased_point_size_max;
++      }
++      break;
+     case GL_ALIASED_LINE_WIDTH_RANGE:
++      length = 2;
++      if (kpersona.enabled && kpersona.webgl_fullparams) {
++        const auto& gpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++        value[0] = gpu.aliased_line_width_min;
++        value[1] = gpu.aliased_line_width_max;
++      }
++      break;
+     case GL_DEPTH_RANGE:
+       length = 2;
+       break;
+@@ -8179,9 +8212,15 @@ ScriptValue WebGLRenderingContextBase::GetWebGLIntArrayParameter(
+   if (!isContextLost())
+     ContextGL()->GetIntegerv(pname, value.data());
+   unsigned length = 0;
++  const auto kpersona = kuromium::GetPersona();
+   switch (pname) {
+     case GL_MAX_VIEWPORT_DIMS:
+       length = 2;
++      if (kpersona.enabled && kpersona.webgl_fullparams) {
++        const auto& gpu = kuromium::GetGpuProfile(kpersona.gpu_profile_id);
++        value[0] = gpu.max_viewport_dim;
++        value[1] = gpu.max_viewport_dim;
++      }
+       break;
+     case GL_SCISSOR_BOX:
+     case GL_VIEWPORT:
+-- 
+2.55.0

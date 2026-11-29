@@ -1,0 +1,535 @@
+From a556f9c6285db7f1d84ba771793aa60fb67d8c72 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 19:54:44 +0800
+Subject: [PATCH] Add host-parity wave 2: WebShare, CSS2/system-ui fonts, Blob
+ CRLF, silent TTS, AudioContext latency, native Geolocation, Screen cost
+ parity, Windows 15.625ms input ticks
+
+---
+ .../devtools/protocol/input_handler.cc        | 21 +++++++--
+ content/child/BUILD.gn                        |  1 +
+ content/child/runtime_features.cc             |  9 ++++
+ .../blink/renderer/core/frame/screen.cc       | 17 ++++---
+ .../renderer/core/geolocation/geolocation.cc  | 37 ++++++++++++++-
+ .../layout_theme_font_provider_default.cc     | 47 +++++++++++++++++++
+ .../modules/mediastream/media_devices.cc      | 31 ++++++++++--
+ .../modules/speech/speech_synthesis.cc        | 31 ++++++++++++
+ .../modules/webaudio/audio_context.cc         | 14 +++++-
+ .../webaudio/audio_destination_node.cc        | 10 +++-
+ .../blink/renderer/platform/blob/blob_data.cc | 32 ++++++++++++-
+ .../platform/fonts/linux/font_cache_linux.cc  | 14 ++++++
+ 12 files changed, 244 insertions(+), 20 deletions(-)
+
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index b2e8d01379..8137511af0 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/devtools/protocol/input_handler.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+ 
+@@ -133,12 +134,22 @@ base::TimeTicks GetEventTimeTicks(const std::optional<double>& timestamp) {
+   // Convert timestamp, in seconds since unix epoch, to an event timestamp
+   // which is time ticks since platform start time. Anchor both clocks to the
+   // current instant to map the wall-clock time onto the TimeTicks timeline.
++  base::TimeTicks ticks;
+   if (!timestamp.has_value()) {
+-    return base::TimeTicks::Now();
+-  }
+-  const base::Time event_time =
+-      base::Time::UnixEpoch() + base::Seconds(timestamp.value());
+-  return base::TimeTicks::Now() - (base::Time::Now() - event_time);
++    ticks = base::TimeTicks::Now();
++  } else {
++    const base::Time event_time =
++        base::Time::UnixEpoch() + base::Seconds(timestamp.value());
++    ticks = base::TimeTicks::Now() - (base::Time::Now() - event_time);
++  }
++  // Windows GetMessageTime advances on a 15.625 ms tick grid.
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.OsFamily() == "Windows") {
++    constexpr int64_t kWinTickUs = 15625;
++    int64_t us = ticks.since_origin().InMicroseconds();
++    ticks = base::TimeTicks() + base::Microseconds((us / kWinTickUs) * kWinTickUs);
++  }
++  return ticks;
+ }
+ 
+ bool SetKeyboardEventText(
+diff --git a/content/child/BUILD.gn b/content/child/BUILD.gn
+index 3bd2725762..5ead95aa20 100644
+--- a/content/child/BUILD.gn
++++ b/content/child/BUILD.gn
+@@ -75,6 +75,7 @@ target(link_target_type, "child") {
+     "//cc/paint",
+     "//components/attribution_reporting:features",
+     "//components/discardable_memory/client",
++    "//components/kuromium",
+     "//components/discardable_memory/public/mojom",
+     "//components/metrics",
+     "//components/performance_manager/public/mojom",
+diff --git a/content/child/runtime_features.cc b/content/child/runtime_features.cc
+index 6a3c4650a0..8c77b1083e 100644
+--- a/content/child/runtime_features.cc
++++ b/content/child/runtime_features.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/child/runtime_features.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <string>
+ #include <vector>
+@@ -605,6 +606,14 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
+     WebRuntimeFeatures::EnableXSLT(value == "true");
+   }
+ 
++  {
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled &&
++        (kpersona.OsFamily() == "Windows" || kpersona.OsFamily() == "macOS")) {
++      WebRuntimeFeatures::EnableFeatureFromString("WebShare", true);
++    }
++  }
++
+   ResolveInvalidConfigurations();
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/screen.cc b/third_party/blink/renderer/core/frame/screen.cc
+index b788603fb2..6ead2b08b3 100644
+--- a/third_party/blink/renderer/core/frame/screen.cc
++++ b/third_party/blink/renderer/core/frame/screen.cc
+@@ -111,13 +111,15 @@ unsigned Screen::colorDepth() const {
+   if (!DomWindow()) {
+     return unknown_color_depth;
+   }
++  const unsigned stock =
++      GetScreenInfo().depth == 0
++          ? unknown_color_depth
++          : base::saturated_cast<unsigned>(GetScreenInfo().depth);
+   const auto kpersona = kuromium::GetPersona();
+   if (kpersona.enabled && kpersona.color_depth > 0) {
+     return static_cast<unsigned>(kpersona.color_depth);
+   }
+-  return GetScreenInfo().depth == 0
+-             ? unknown_color_depth
+-             : base::saturated_cast<unsigned>(GetScreenInfo().depth);
++  return stock;
+ }
+ 
+ unsigned Screen::pixelDepth() const {
+@@ -178,17 +180,18 @@ bool Screen::isExtended() const {
+ gfx::Rect Screen::GetRect(bool available) const {
+   if (!DomWindow())
+     return gfx::Rect();
++  LocalFrame* frame = DomWindow()->GetFrame();
++  const display::ScreenInfo& screen_info = GetScreenInfo();
++  gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
+   const auto kpersona = kuromium::GetPersona();
+-  if (kpersona.enabled && kpersona.screen_width > 0 && kpersona.screen_height > 0) {
++  if (frame && kpersona.enabled && kpersona.screen_width > 0 &&
++      kpersona.screen_height > 0) {
+     if (available) {
+       return gfx::Rect(kpersona.avail_left, kpersona.avail_top,
+                        kpersona.avail_width, kpersona.avail_height);
+     }
+     return gfx::Rect(0, 0, kpersona.screen_width, kpersona.screen_height);
+   }
+-  LocalFrame* frame = DomWindow()->GetFrame();
+-  const display::ScreenInfo& screen_info = GetScreenInfo();
+-  gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
+   if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk())
+     return gfx::ScaleToRoundedRect(rect, screen_info.device_scale_factor);
+   if (frame->GetDocument() && frame->GetDocument()->TextScaleMetaTagPresent()) {
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+index 73e27320ca..c4ec5305da 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -26,6 +26,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/geolocation/geolocation.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <algorithm>
+ #include <optional>
+@@ -726,6 +727,23 @@ void Geolocation::ResetGeolocationConnection() {
+ }
+ 
+ void Geolocation::QueryNextPosition() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && kpersona.geo_enabled != 0 && GetExecutionContext()) {
++    auto pos = device::mojom::blink::Geoposition::New();
++    pos->latitude = kpersona.geo_latitude;
++    pos->longitude = kpersona.geo_longitude;
++    pos->accuracy = kpersona.geo_accuracy > 0.0 ? kpersona.geo_accuracy : 50.0;
++    pos->timestamp = base::Time::Now();
++    pos->is_precise = true;
++    auto res =
++        device::mojom::blink::GeopositionResult::NewPosition(std::move(pos));
++    GetExecutionContext()
++        ->GetTaskRunner(TaskType::kMiscPlatformAPI)
++        ->PostTask(FROM_HERE,
++                   blink::BindOnce(&Geolocation::OnPositionUpdated,
++                                   WrapWeakPersistent(this), std::move(res)));
++    return;
++  }
+   geolocation_->QueryNextPosition(
+       blink::BindOnce(&Geolocation::OnPositionUpdated, WrapPersistent(this)));
+ }
+@@ -747,7 +765,24 @@ void Geolocation::OnPositionUpdated(
+     return;
+   }
+ 
+-  if (result->is_position()) {
++  const auto kpersona = kuromium::GetPersona();
++  const bool persona_geo_override =
++      kpersona.enabled && kpersona.geo_enabled != 0 &&
++      (result->is_position() ||
++       (result->is_error() &&
++        result->get_error()->error_code !=
++            device::mojom::blink::GeopositionErrorCode::kPermissionDenied));
++  if (persona_geo_override) {
++    auto pos = device::mojom::blink::Geoposition::New();
++    pos->latitude = kpersona.geo_latitude;
++    pos->longitude = kpersona.geo_longitude;
++    pos->accuracy = kpersona.geo_accuracy > 0.0 ? kpersona.geo_accuracy : 50.0;
++    pos->timestamp = base::Time::Now();
++    pos->is_precise = true;
++    last_position_is_precise_ = true;
++    last_position_ = CreateGeoposition(*pos);
++    PositionChanged();
++  } else if (result->is_position()) {
+     if (!ValidateGeoposition(*result->get_position())) {
+       return;
+     }
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+index 383ae4ec2d..6e9e940947 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/layout/layout_theme_font_provider.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/renderer/core/css_value_keywords.h"
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
+@@ -36,12 +37,58 @@ namespace blink {
+ // static
+ const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
+     CSSValueID system_font_id) {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    if (kpersona.OsFamily() == "Windows") {
++      switch (system_font_id) {
++        case CSSValueID::kSmallCaption:
++        case CSSValueID::kMenu:
++        case CSSValueID::kStatusBar: {
++          DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kSegoeUi,
++                                          ("Segoe UI"));
++          return kSegoeUi;
++        }
++        default:
++          return DefaultGUIFont();
++      }
++    }
++    if (kpersona.OsFamily() == "macOS") {
++      DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kAppleSystem,
++                                      ("-apple-system"));
++      return kAppleSystem;
++    }
++  }
+   return DefaultGUIFont();
+ }
+ 
+ // static
+ float LayoutThemeFontProvider::SystemFontSize(CSSValueID system_font_id,
+                                               const Document* document) {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    if (kpersona.OsFamily() == "Windows") {
++      switch (system_font_id) {
++        case CSSValueID::kSmallCaption:
++        case CSSValueID::kMenu:
++        case CSSValueID::kStatusBar:
++          return 12.0f;
++        default:
++          break;
++      }
++    } else if (kpersona.OsFamily() == "macOS") {
++      switch (system_font_id) {
++        case CSSValueID::kCaption:
++        case CSSValueID::kMenu:
++          return 13.0f;
++        case CSSValueID::kSmallCaption:
++        case CSSValueID::kMessageBox:
++        case CSSValueID::kStatusBar:
++          return 11.0f;
++        default:
++          break;
++      }
++    }
++  }
+   switch (system_font_id) {
+     case CSSValueID::kWebkitMiniControl:
+     case CSSValueID::kWebkitSmallControl:
+diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
+index d5752a73a2..5c4fb63522 100644
+--- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
++++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
+@@ -1498,14 +1498,39 @@ void MediaDevices::DevicesEnumerated(
+ 
+   const auto kpersona = kuromium::GetPersona();
+   if (kpersona.enabled && media_devices.empty()) {
++    const bool granted = result_contains_nonempty_input_device_ids;
++    String mic_label = String("");
++    String cam_label = String("");
++    String spk_label = String("");
++    String mic_id = String("");
++    String cam_id = String("");
++    String spk_id = String("");
++    String grp_audio = String("");
++    String grp_cam = String("");
++    if (granted) {
++      if (kpersona.OsFamily() == "macOS") {
++        mic_label = String("MacBook Pro Microphone");
++        cam_label = String("FaceTime HD Camera");
++        spk_label = String("MacBook Pro Speakers");
++      } else {
++        mic_label = String("Microphone Array (Realtek(R) Audio)");
++        cam_label = String("Integrated Webcam (04f2:b6d9)");
++        spk_label = String("Speakers (Realtek(R) Audio)");
++      }
++      mic_id = String("default");
++      cam_id = String("kuromium-cam-0");
++      spk_id = String("default");
++      grp_audio = String("kuromium-grp-audio-0");
++      grp_cam = String("kuromium-grp-cam-0");
++    }
+     media_devices.push_back(MakeGarbageCollected<InputDeviceInfo>(
+-        String(""), String(""), String(""),
++        mic_id, mic_label, grp_audio,
+         mojom::blink::MediaDeviceType::kMediaAudioInput));
+     media_devices.push_back(MakeGarbageCollected<InputDeviceInfo>(
+-        String(""), String(""), String(""),
++        cam_id, cam_label, grp_cam,
+         mojom::blink::MediaDeviceType::kMediaVideoInput));
+     media_devices.push_back(MakeGarbageCollected<MediaDeviceInfo>(
+-        String(""), String(""), String(""),
++        spk_id, spk_label, grp_audio,
+         mojom::blink::MediaDeviceType::kMediaAudioOutput));
+   }
+   ReportCompletedEnumerateDevices(result_contains_nonempty_input_device_ids);
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+index bde4ccfde7..7bda63092a 100644
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+@@ -45,7 +45,11 @@
+ #include "third_party/blink/renderer/modules/speech/speech_synthesis_voice.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ 
++#include <algorithm>
++#include "base/time/time.h"
+ #include "components/kuromium/shared_state.h"
++#include "third_party/blink/public/platform/task_type.h"
++#include "third_party/blink/renderer/platform/wtf/functional.h"
+ 
+ namespace blink {
+ 
+@@ -273,6 +277,33 @@ void SpeechSynthesis::StartSpeakingImmediately() {
+   utterance->SetStartTime(millis / 1000.0);
+   is_paused_ = false;
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && GetSupplementable()) {
++    // Simulate silent TTS playback at ~150 wpm so spoofed voices emit
++    // realistic start -> end events instead of failing in 3ms without speechd.
++    DidStartSpeaking(utterance);
++    const double rate =
++        std::clamp(static_cast<double>(utterance->rate()), 0.1, 10.0);
++    const double delay_ms = std::clamp(
++        (static_cast<double>(utterance->text().length()) / (12.5 * rate)) *
++            1000.0,
++        50.0, 15000.0);
++    GetSupplementable()
++        ->GetTaskRunner(TaskType::kMiscPlatformAPI)
++        ->PostDelayedTask(
++            FROM_HERE,
++            BindOnce(
++                [](SpeechSynthesis* self, SpeechSynthesisUtterance* utt) {
++                  if (self && utt && self->CurrentSpeechUtterance() == utt) {
++                    self->DidFinishSpeaking(
++                        utt, mojom::blink::SpeechSynthesisErrorCode::kNoError);
++                  }
++                },
++                WrapWeakPersistent(this), WrapWeakPersistent(utterance)),
++            base::Milliseconds(delay_ms));
++    return;
++  }
++
+   if (TryEnsureMojomSynthesis())
+     utterance->Start(this);
+ }
+diff --git a/third_party/blink/renderer/modules/webaudio/audio_context.cc b/third_party/blink/renderer/modules/webaudio/audio_context.cc
+index 1b7598ba43..2c7971688b 100644
+--- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/webaudio/audio_context.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -1307,6 +1308,11 @@ double AudioContext::baseLatency() const {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
+   DCHECK(destinationNode());
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && base_latency_ <= 0.0 &&
++      kpersona.audio_sample_rate > 0) {
++    return 256.0 / static_cast<double>(kpersona.audio_sample_rate);
++  }
+   return base_latency_;
+ }
+ 
+@@ -1317,7 +1323,13 @@ double AudioContext::outputLatency() const {
+   DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
+ 
+   double factor = GetOutputLatencyQuantizingFactor();
+-  return std::round(output_position_.hardware_output_latency / factor) * factor;
++  double stock =
++      std::round(output_position_.hardware_output_latency / factor) * factor;
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && stock <= 0.0 && kpersona.audio_output_latency > 0.0) {
++    return std::round(kpersona.audio_output_latency / factor) * factor;
++  }
++  return stock;
+ }
+ 
+ AudioPlaybackStats* AudioContext::playbackStats() {
+diff --git a/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc b/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
+index 1d2302a9c4..67bf477287 100644
+--- a/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
++++ b/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
+@@ -24,6 +24,8 @@
+  */
+ 
+ #include "third_party/blink/renderer/modules/webaudio/audio_destination_node.h"
++#include "components/kuromium/shared_state.h"
++#include "third_party/blink/renderer/modules/webaudio/base_audio_context.h"
+ 
+ #include "third_party/blink/renderer/modules/webaudio/audio_destination_handler.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_graph_tracer.h"
+@@ -39,7 +41,13 @@ AudioDestinationHandler& AudioDestinationNode::GetAudioDestinationHandler()
+ }
+ 
+ uint32_t AudioDestinationNode::maxChannelCount() const {
+-  return GetAudioDestinationHandler().MaxChannelCount();
++  uint32_t stock = GetAudioDestinationHandler().MaxChannelCount();
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled && context() && context()->HasRealtimeConstraint() &&
++      kpersona.audio_max_channel_count > 0) {
++    return kpersona.audio_max_channel_count;
++  }
++  return stock;
+ }
+ 
+ void AudioDestinationNode::ReportDidCreate() {
+diff --git a/third_party/blink/renderer/platform/blob/blob_data.cc b/third_party/blink/renderer/platform/blob/blob_data.cc
+index d645dacdee..928e38c038 100644
+--- a/third_party/blink/renderer/platform/blob/blob_data.cc
++++ b/third_party/blink/renderer/platform/blob/blob_data.cc
+@@ -29,6 +29,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/blob/blob_data.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <memory>
+ #include <utility>
+@@ -169,14 +170,41 @@ void BlobData::AppendText(const String& text,
+       Utf8Encoding().Encode(text, UnencodableHandling::kNone);
+ 
+   if (do_normalize_line_endings_to_native) {
++    const auto kpersona = kuromium::GetPersona();
++    auto normalize_for_persona = [&](Vector<uint8_t>& out) {
++      if (kpersona.enabled && kpersona.OsFamily() == "Windows") {
++        // Normalize LF / CR / CRLF to Windows CRLF.
++        out.ReserveInitialCapacity(
++            static_cast<wtf_size_t>(utf8_text.size() + 16));
++        for (size_t i = 0; i < utf8_text.size(); ++i) {
++          char c = utf8_text[i];
++          if (c == '\r') {
++            out.push_back(static_cast<uint8_t>('\r'));
++            out.push_back(static_cast<uint8_t>('\n'));
++            if (i + 1 < utf8_text.size() && utf8_text[i + 1] == '\n') {
++              ++i;
++            }
++          } else if (c == '\n') {
++            out.push_back(static_cast<uint8_t>('\r'));
++            out.push_back(static_cast<uint8_t>('\n'));
++          } else {
++            out.push_back(static_cast<uint8_t>(c));
++          }
++        }
++      } else if (kpersona.enabled) {
++        NormalizeLineEndingsToLf(utf8_text, out);
++      } else {
++        NormalizeLineEndingsToNative(utf8_text, out);
++      }
++    };
+     if (utf8_text.length() >
+         BlobBytesProvider::kMaxConsolidatedItemSizeInBytes) {
+       auto raw_data = RawData::Create();
+-      NormalizeLineEndingsToNative(utf8_text, raw_data->MutableData());
++      normalize_for_persona(raw_data->MutableData());
+       AppendDataInternal(base::span(*raw_data), raw_data);
+     } else {
+       Vector<uint8_t> buffer;
+-      NormalizeLineEndingsToNative(utf8_text, buffer);
++      normalize_for_persona(buffer);
+       AppendDataInternal(base::span(buffer));
+     }
+   } else {
+diff --git a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
+index f95d267dfd..78143cd59f 100644
+--- a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
++++ b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
+@@ -23,6 +23,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "build/build_config.h"
+ #include "third_party/blink/public/platform/linux/web_sandbox_support.h"
+@@ -43,6 +44,19 @@ static AtomicString& MutableSystemFontFamily() {
+ 
+ // static
+ const AtomicString& FontCache::SystemFontFamily() {
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.enabled) {
++    if (kpersona.OsFamily() == "Windows") {
++      DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kWinSystemUi,
++                                      ("Segoe UI"));
++      return kWinSystemUi;
++    }
++    if (kpersona.OsFamily() == "macOS") {
++      DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kMacSystemUi,
++                                      ("-apple-system"));
++      return kMacSystemUi;
++    }
++  }
+   return MutableSystemFontFamily();
+ }
+ 
+-- 
+2.55.0
+

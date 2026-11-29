@@ -1,0 +1,88 @@
+# Kuromium Self-Consistency Invariants & Rejected-Decisions Ledger
+# Inspired by Camoufox's ci/tribal-rules.yml.
+# Every entry here is enforced by tests/verify_invariants.py or review gates.
+
+schema: 1
+
+invariants:
+  - id: no-made-up-srflx
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteB
+    rule: >-
+      Never convert a host or mDNS .local ICE candidate into a fabricated `typ srflx`
+      candidate. Only rewrite a genuinely STUN-gathered srflx candidate; otherwise enforce
+      disable_non_proxied_udp in C++ (PeerConnectionDependencyFactory) and sanitize getStats().
+
+  - id: audio-noise-default-off
+    status: enforced
+    guard: src_overlay/components/kuromium/persona.h
+    rule: >-
+      OfflineAudioContext / AnalyserNode sample perturbation is OFF by default. Real desktop
+      Chrome produces an architecture-deterministic audio render; arbitrary float noise puts
+      Kuromium outside the real Chrome population and triggers tampering detectors.
+
+  - id: domrect-and-textmetrics-noise-default-off
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      Element.getBoundingClientRect() must equal getClientRects()[0], and measureText()
+      must not inject artificial sub-pixel jitter (real Chrome widths are deterministic for
+      identical font/CSS/DPR).
+
+  - id: canvas-export-parity
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      HTMLCanvasElement.toDataURL(), toBlob(), getImageData(), and OffscreenCanvas.convertToBlob()
+      must produce identical pixels on the same canvas. Noise is idempotent LSB edge-only
+      on software SwiftShader and defaults OFF when gpu_mode=hardware.
+
+  - id: host-cpu-arch-lock
+    status: enforced
+    guard: src_overlay/components/kuromium/persona.cc
+    rule: >-
+      Never spoof Apple Silicon (ARM64) on an x86_64 host or vice versa. WASM Relaxed SIMD
+      and NaN canonicalization bits expose CPU architecture directly.
+
+  - id: no-windows-crt-math-on-v8
+    status: rejected
+    rule: >-
+      Do NOT port Camoufox's windows-crt-math.patch to Chromium. Unlike Firefox SpiderMonkey,
+      Chromium V8 uses cross-platform fdlibm/Torque across Linux and Windows; replacing it
+      with UCRT math would break real Chrome Math.* parity.
+
+  - id: permissions-notification-parity
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      Notification.permission ('default') and navigator.permissions.query({name:'notifications'})
+      ('prompt') must agree in headless mode.
+
+  - id: cdp-input-shape-parity
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      CDP pointermove events must emit getCoalescedEvents().length >= 1, MouseEvent.screenY
+      must exceed clientY by browser chrome top height, Windows timestamps must align to
+      15.625ms ticks, and rapid in-place clicks must increment clickCount (1 -> 2 -> 3).
+
+  - id: isolated-world-humanize-zero-main-world-leak
+    status: enforced
+    guard: tests/verify_humanize.py
+    rule: >-
+      Humanized Playwright selector inspection and actionability checks run strictly inside
+      CDP Isolated Worlds so page-world document.querySelector / Function.prototype traps
+      never fire.
+
+  - id: ipv4-only-unified-network
+    status: enforced
+    guard: patches/10-network-webrtc/0002-network-dns-ipv4-and-socks5-udp.patch
+    rule: >-
+      When --kuromium-ipv4-only is enabled, DNS AAAA queries, IPv6 literal resolution, and
+      WebRTC IPv6 candidates are disabled together (never a split-brain third state).
+
+  - id: no-closed-shadow-dom-tampering
+    status: rejected
+    rule: >-
+      Never expose el.shadowRoot for mode:'closed' ShadowRoot in Blink JS. Use native CDP
+      DOM.getDocument(pierce=true) on the control plane for standard Web Components only.

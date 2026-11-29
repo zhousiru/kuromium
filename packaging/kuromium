@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Kuromium runtime launcher wrapper.
+# Filters automation-leaking flags (e.g. from Playwright defaults) and binds bundled SwiftShader ICD.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+if [ -f "$HERE/vk_swiftshader_icd.json" ]; then
+  export VK_ICD_FILENAMES="$HERE/vk_swiftshader_icd.json"
+fi
+
+if [ -f "$HERE/fonts/fonts.conf.template" ]; then
+  CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/kuromium"
+  mkdir -p "$CACHE/fc"
+  CONF="$CACHE/fonts.conf"
+  sed -e "s|@FONTDIR@|$HERE/fonts|g" -e "s|@CACHEDIR@|$CACHE/fc|g" \
+    "$HERE/fonts/fonts.conf.template" > "$CONF"
+  export FONTCONFIG_FILE="$CONF"
+fi
+
+ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --enable-automation)
+      ;;
+    *)
+      ARGS+=("$arg")
+      ;;
+  esac
+done
+
+exec "$HERE/chrome" "${ARGS[@]}"

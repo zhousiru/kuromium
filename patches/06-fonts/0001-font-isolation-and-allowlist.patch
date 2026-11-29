@@ -1,0 +1,59 @@
+From 49e6f34c0aaf3dbc57f52f06ec9c0dbb77b6aa77 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sat, 28 Nov 2026 18:58:45 +0800
+Subject: [PATCH] Gate Linux host font enumeration in Blink FontCache via
+ KuromiumPersona
+
+---
+ third_party/blink/renderer/platform/BUILD.gn            | 1 +
+ third_party/blink/renderer/platform/fonts/font_cache.cc | 8 ++++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index ec13ed0736..77b66f3c8b 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1883,6 +1883,7 @@ component("platform") {
+     "//components/search_engines:search_engine_utils",
+     "//components/translate/core/language_detection",
+     "//components/viz/client",
++    "//components/kuromium",
+     "//components/viz/common",
+     "//components/webrtc:net_address_utils",
+     "//crypto",
+diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_party/blink/renderer/platform/fonts/font_cache.cc
+index 07c2f084f9..213cc9fc4d 100644
+--- a/third_party/blink/renderer/platform/fonts/font_cache.cc
++++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
+@@ -28,6 +28,8 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
++#include "components/kuromium/font_policy.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <unicode/uscript.h>
+ 
+@@ -178,6 +180,9 @@ const SimpleFontData* FontCache::GetFontData(
+     const FontDescription& font_description,
+     const AtomicString& family,
+     AlternateFontName altername_font_name) {
++  if (!kuromium::IsFontFamilyAllowed(family.Utf8(), kuromium::GetPersona())) {
++    return nullptr;
++  }
+   if (const FontPlatformData* platform_data = GetFontPlatformData(
+           font_description,
+           FontFaceCreationParams(
+@@ -199,6 +204,9 @@ const SimpleFontData* FontCache::FontDataFromFontPlatformData(
+ bool FontCache::IsPlatformFamilyMatchAvailable(
+     const FontDescription& font_description,
+     const AtomicString& family) {
++  if (!kuromium::IsFontFamilyAllowed(family.Utf8(), kuromium::GetPersona())) {
++    return false;
++  }
+   return GetFontPlatformData(
+       font_description,
+       FontFaceCreationParams(AdjustFamilyNameToAvoidUnsupportedFonts(family)),
+-- 
+2.55.0
+
