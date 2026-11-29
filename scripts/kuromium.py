@@ -29,6 +29,12 @@ def chromium_version() -> str:
     return (REPO_ROOT / "CHROMIUM_VERSION").read_text(encoding="utf-8").strip()
 
 
+def out_dir_name(profile: str) -> str:
+    """Per-milestone GN out dir (e.g. out/release-m158) so main (stable) and beta keep separate incremental builds."""
+    major = chromium_version().split(".", 1)[0]
+    return f"out/{profile}-m{major}"
+
+
 def workspace_paths(workspace: Path) -> dict[str, Path]:
     return {
         "root": workspace,
@@ -287,7 +293,7 @@ echo "=== Applied {len(patches)} patches on branch kuromium-dev ({ver}) ==="
 
 def cmd_build(args: argparse.Namespace) -> None:
     profile = args.profile
-    out_dir = f"out/{profile}"
+    out_dir = out_dir_name(profile)
     targets = " ".join(shlex.quote(t) for t in args.target)
 
     common_gn = (REPO_ROOT / "config" / "args.common.gn").read_text(encoding="utf-8")
@@ -296,15 +302,15 @@ def cmd_build(args: argparse.Namespace) -> None:
 
     pgo_hook = ""
     if profile == "release":
-        pgo_hook = """
+        pgo_hook = f"""
 PGO_EXPECTED="$(cat chrome/build/linux.pgo.txt 2>/dev/null || true)"
 if [ -n "$PGO_EXPECTED" ] && [ -f "chrome/build/pgo_profiles/$PGO_EXPECTED" ]; then
   echo "=== Official Chromium PGO profile detected ($PGO_EXPECTED) -> enabling chrome_pgo_phase = 2 ==="
-  sed -i 's/^chrome_pgo_phase = 0/chrome_pgo_phase = 2/' out/release/args.gn
+  sed -i 's/^chrome_pgo_phase = 0/chrome_pgo_phase = 2/' {out_dir}/args.gn
 fi
 if [ ! -f v8/tools/builtins-pgo/profiles/x64.profile ]; then
   echo "=== V8 builtins PGO profile absent -> disabling v8_builtins_profiling_log_file ==="
-  echo 'v8_builtins_profiling_log_file = ""' >> out/release/args.gn
+  echo 'v8_builtins_profiling_log_file = ""' >> {out_dir}/args.gn
 fi
 """
 
@@ -335,7 +341,7 @@ sccache --show-stats || true
 def cmd_pack(args: argparse.Namespace) -> None:
     ver = chromium_version()
     profile = args.profile
-    out_dir = f"/work/chromium/src/out/{profile}"
+    out_dir = f"/work/chromium/src/{out_dir_name(profile)}"
     archive_name = f"kuromium-{ver}-{profile}-linux-x64.tar.zst"
 
     script = f"""
@@ -424,7 +430,7 @@ def cmd_verify(args: argparse.Namespace) -> None:
         prep = ""
     else:
         # Run directly via wrapper in out dir with staged bundled fonts so FONTCONFIG_FILE is active.
-        out_dir = f"/work/chromium/src/out/{profile}"
+        out_dir = f"/work/chromium/src/{out_dir_name(profile)}"
         binary_expr = f"{out_dir}/kuromium"
         prep = f"""
 cp -a /repo/packaging/kuromium {shlex.quote(binary_expr)}

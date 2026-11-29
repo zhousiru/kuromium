@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-基于上游 Chromium `159.0.8154.34` 的纯源码元仓库（`src_overlay/` + 17 个有序补丁）。按原样提供。
+基于上游 Chromium `158.0.8127.88` 的纯源码元仓库（`src_overlay/` + 17 个有序补丁）。按原样提供。
 
 ---
 
@@ -28,7 +28,7 @@ Linux x86_64 headless（`--headless=new`，CPU SwiftShader，`out/release`）只
 | Sannysoft | **57 / 57 pass** |
 | Rebrowser Detector | **0 leaks**（所有自动项绿灯） |
 | CreepJS | **0% headless · 0% lies**（仅 CPU SwiftShader 带来的 `25% like headless`） |
-| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 159 原生 JA4 & H2 · 0 leaks** |
+| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 158 原生 JA4 & H2 · 0 leaks** |
 
 ---
 

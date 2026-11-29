@@ -1,3 +1,18 @@
+# Kuromium Upgrade Log
+
+## 2026-11-29 — main back to Chromium 158.0.8127.88 (stable); 159 kept on `beta`
+
+- **Why** (RFC-0002 V1): Google versionhistory API on 2026-11-29 lists Windows *stable* as
+  `158.0.8127.x` and `159.0.8154.33` as *beta*. A Kuromium on 159 therefore presents itself as a
+  beta-channel Chrome. Rewriting only the UA to 158 is not an option (159 web features would
+  contradict the UA), so `main` follows stable and the 159 work lives on the `beta` branch.
+- **How**: `CHROMIUM_VERSION`, `patches/`, and `persona.cc` restored from `dff5f31` (0.1.0, 158.0.8127.88);
+  the 159 bump commit only touched version strings and rebase context in six patches. Tooling and
+  SDK improvements made after the bump are kept. GN out dirs are now per milestone
+  (`out/<profile>-m158`, `out/<profile>-m159`) so both branches keep incremental builds.
+- **Branch flow**: fixes land on `main`; `beta` = `main` + the 159 bump, rebased after each `main` change.
+  When 159 reaches stable, `main` fast-forwards to `beta`.
+
 # Upstream Chromium Upgrade Log
 
 Maintainer audit log for each upstream Chromium bump, following [docs/UPGRADING_CHROMIUM.md](UPGRADING_CHROMIUM.md). Entries are reverse-chronological and record rebase notes, surface audit outcomes (`No Patch Needed`, `Adjusted`, `Watchlist`), follow-ups, and verification gates.

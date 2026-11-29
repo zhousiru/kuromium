@@ -220,8 +220,8 @@ index 6bc43e28f4..da702e5801 100644
  #include "components/kuromium/shared_state.h"
 +#include "third_party/blink/renderer/core/timezone/timezone_controller.h"
  
+ #include "services/network/public/cpp/features.h"
  #include "third_party/blink/renderer/core/probe/core_probes.h"
- #include "third_party/blink/renderer/platform/language.h"
 @@ -39,6 +40,15 @@ AtomicString NavigatorLanguage::language() {
  }
  

@@ -52,16 +52,16 @@ diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
 index f0f529901a..5699a0ebf8 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -302,6 +302,7 @@ source_set("chrome_content_browser_client") {
+@@ -306,6 +306,7 @@ source_set("chrome_content_browser_client") {
    public = [ "chrome_content_browser_client.h" ]
-   public_deps = [
+   deps = [
      ":startup_data",
 +    "//components/kuromium",
      "//base",
      "//chrome/common:mojo_bindings",
      "//components/file_access",
-@@ -1316,6 +1317,7 @@ source_set("core") {
-     "//components/device_event_log",
+@@ -1320,6 +1321,7 @@ source_set("core") {
+     "//components/dom_distiller/content/common/mojom",
      "//components/embedder_support",
      "//components/embedder_support:content_settings",
 +    "//components/kuromium",

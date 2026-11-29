@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
-# Kuromium production runtime container — slim stripped Chromium 159 CDP endpoint.
+# Kuromium production runtime container — slim stripped Chromium 158 CDP endpoint.
 #
 # Build (after `kuromium.py pack --profile release`):
-#   docker build -f docker/Dockerfile.runtime --build-arg TARBALL=dist/kuromium-159.0.8154.34-release-linux-x64.tar.zst -t kuromium:latest .
+#   docker build -f docker/Dockerfile.runtime --build-arg TARBALL=dist/kuromium-158.0.8127.88-release-linux-x64.tar.zst -t kuromium:latest .
 # Run:
 #   docker run --rm -p 9222:9222 kuromium:latest
 
 FROM debian:bookworm-slim AS extract
-ARG TARBALL=dist/kuromium-159.0.8154.34-release-linux-x64.tar.zst
+ARG TARBALL=dist/kuromium-158.0.8127.88-release-linux-x64.tar.zst
 RUN apt-get update && apt-get install -y --no-install-recommends zstd tar \
     && rm -rf /var/lib/apt/lists/*
 COPY ${TARBALL} /tmp/kuromium.tar.zst
