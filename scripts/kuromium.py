@@ -150,7 +150,22 @@ else
     git -C src fetch --depth=1 origin "refs/tags/{ver}:refs/tags/{ver}"
   fi
   echo "=== Ensuring checkout at tag {ver} ==="
+  git -C src am --abort 2>/dev/null || true
+  rm -rf src/.git/rebase-apply
   git -C src checkout -f "refs/tags/{ver}"
+  if [ -d src/v8/.git ]; then
+    git -C src/v8 am --abort 2>/dev/null || true
+    git -C src/v8 rebase --abort 2>/dev/null || true
+    rm -rf src/v8/.git/rebase-apply src/v8/.git/rebase-merge
+    if git -C src/v8 rev-parse --verify -q refs/tags/kuromium-base >/dev/null; then
+      git -C src/v8 checkout -f --detach refs/tags/kuromium-base
+    else
+      git -C src/v8 checkout -f --detach HEAD
+    fi
+    git -C src/v8 branch -D kuromium-dev 2>/dev/null || true
+    git -C src/v8 tag -d kuromium-base 2>/dev/null || true
+    git -C src/v8 tag -d "kuromium-base-{ver}" 2>/dev/null || true
+  fi
 fi
 
 echo "=== Running gclient sync (shallow, jobs={args.jobs}) ==="
@@ -159,6 +174,7 @@ echo "=== Running gclient sync (shallow, jobs={args.jobs}) ==="
 gclient sync \
   --no-history \
   --shallow \
+  --force \
   --delete_unversioned_trees \
   -j {args.jobs}
 
@@ -223,14 +239,16 @@ echo "=== All {len(patches)} patches apply cleanly ==="
 """
     else:
         sub_prep = []
+        base_tag = f"kuromium-base-{ver}"
         for sr in subrepos:
             target = f"/work/chromium/src/{sr}"
             sub_prep.append(
                 f'git -C {shlex.quote(target)} am --abort 2>/dev/null || true\n'
-                f'if ! git -C {shlex.quote(target)} rev-parse --verify -q refs/tags/kuromium-base >/dev/null; then '
-                f'git -C {shlex.quote(target)} tag kuromium-base HEAD; fi\n'
-                f'git -C {shlex.quote(target)} checkout -f kuromium-base\n'
-                f'git -C {shlex.quote(target)} branch -f kuromium-dev kuromium-base\n'
+                f'rm -rf {shlex.quote(target)}/.git/rebase-apply\n'
+                f'if ! git -C {shlex.quote(target)} rev-parse --verify -q refs/tags/{shlex.quote(base_tag)} >/dev/null; then '
+                f'git -C {shlex.quote(target)} tag {shlex.quote(base_tag)} HEAD; fi\n'
+                f'git -C {shlex.quote(target)} checkout -f {shlex.quote(base_tag)}\n'
+                f'git -C {shlex.quote(target)} branch -f kuromium-dev {shlex.quote(base_tag)}\n'
                 f'git -C {shlex.quote(target)} checkout kuromium-dev\n'
                 f'git -C {shlex.quote(target)} config user.name "Kuromium Builder"\n'
                 f'git -C {shlex.quote(target)} config user.email "builder@kuromium.local"'
@@ -279,8 +297,9 @@ def cmd_build(args: argparse.Namespace) -> None:
     pgo_hook = ""
     if profile == "release":
         pgo_hook = """
-if ls chrome/build/pgo_profiles/chrome-linux-*.profdata >/dev/null 2>&1; then
-  echo "=== Official Chromium PGO profile detected -> enabling chrome_pgo_phase = 2 ==="
+PGO_EXPECTED="$(cat chrome/build/linux.pgo.txt 2>/dev/null || true)"
+if [ -n "$PGO_EXPECTED" ] && [ -f "chrome/build/pgo_profiles/$PGO_EXPECTED" ]; then
+  echo "=== Official Chromium PGO profile detected ($PGO_EXPECTED) -> enabling chrome_pgo_phase = 2 ==="
   sed -i 's/^chrome_pgo_phase = 0/chrome_pgo_phase = 2/' out/release/args.gn
 fi
 if [ ! -f v8/tools/builtins-pgo/profiles/x64.profile ]; then

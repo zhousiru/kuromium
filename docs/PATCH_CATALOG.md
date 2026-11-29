@@ -1,8 +1,8 @@
-# Kuromium Patch Series & Overlay Catalog (Chromium 158.0.8127.88)
+# Kuromium Patch Series & Overlay Catalog (Chromium 159.0.8154.34)
 
 Kuromium keeps upstream diffs intentionally minimal: **17 atomic patches** in [`patches/series`](../patches/series) (16 in `chromium/src`, 1 in `v8`) backed by standalone C++ modules in [`src_overlay/components/kuromium/`](../src_overlay/components/kuromium/).
 
-All 17 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with zero conflicts (`./scripts/kuromium.py patch`).
+All 17 patches apply cleanly via `git am` from upstream tag `159.0.8154.34` with zero conflicts (`./scripts/kuromium.py patch`).
 
 ---
 

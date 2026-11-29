@@ -25,11 +25,15 @@
 Follow [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md):
 1. Update `CHROMIUM_VERSION` and run `python3 scripts/kuromium.py sync`.
 2. Run `python3 scripts/kuromium.py patch`; resolve any context shifts, re-export affected patches cleanly, and re-verify a clean `patch` from the upstream tag.
-3. Build and verify against local `localhost` suites:
-   ```bash
-   python3 scripts/kuromium.py build --profile dev --jobs 24
-   python3 scripts/kuromium.py verify --profile dev
-   ```
+3. Audit upstream changes between the old and new tags (Blink runtime flags/IDL, non-IDL CSS/Client Hints, patched files, network/TLS/permissions/CLI scrubber, and `DEPS` subrepos) and record results in `docs/UPGRADE_LOG.md` and `CHANGELOG.md`.
+4. Build and verify:
+   - Routine clean bumps (no new C++ hooks/API iteration needed) can skip `dev` and go straight to `release`:
+     ```bash
+     python3 scripts/kuromium.py build --profile release --jobs 28
+     python3 scripts/kuromium.py verify --profile release --include-live-tls
+     python3 scripts/kuromium.py pack --profile release
+     ```
+   - Use `--profile dev --jobs 24` first only when iterating on C++ patch or upstream API fixes.
 
 ### Adding or Modifying Features
 1. Implement core logic in `src_overlay/components/kuromium/` (or `sdk/`).
@@ -42,4 +46,5 @@ Follow [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md):
 - [ci/invariants.yml](ci/invariants.yml)
 - [docs/SDK_REFERENCE.md](docs/SDK_REFERENCE.md)
 - [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md)
+- [docs/UPGRADE_LOG.md](docs/UPGRADE_LOG.md) & [CHANGELOG.md](CHANGELOG.md)
 - [docs/HARDWARE_GPU.md](docs/HARDWARE_GPU.md)

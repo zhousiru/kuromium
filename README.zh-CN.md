@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-基于上游 Chromium `158.0.8127.88` 的纯源码元仓库（`src_overlay/` + 17 个有序补丁）。按原样提供。
+基于上游 Chromium `159.0.8154.34` 的纯源码元仓库（`src_overlay/` + 17 个有序补丁）。按原样提供。
 
 ---
 
@@ -24,11 +24,11 @@ Linux x86_64 headless（`--headless=new`，CPU SwiftShader，`out/release`）只
 
 | 检查项 | 结果 |
 |---|---:|
-| `tests/run_all.py --include-live-tls` | **6 / 6 pass**（`27.4s`，31 项不变量全过，0 主世界泄漏） |
+| `tests/run_all.py --include-live-tls` | **6 / 6 pass**（`28.0s`，31 项不变量全过，0 主世界泄漏） |
 | Sannysoft | **57 / 57 pass** |
 | Rebrowser Detector | **0 leaks**（所有自动项绿灯） |
 | CreepJS | **0% headless · 0% lies**（仅 CPU SwiftShader 带来的 `25% like headless`） |
-| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 158 原生 JA4 & H2 · 0 leaks** |
+| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 159 原生 JA4 & H2 · 0 leaks** |
 
 ---
 
@@ -77,7 +77,9 @@ with sync_playwright() as p:
 
 ## 文档
 
+- [CHANGELOG.md](CHANGELOG.md)
 - [docs/SDK_REFERENCE.md](docs/SDK_REFERENCE.md)
 - [docs/HARDWARE_GPU.md](docs/HARDWARE_GPU.md)
 - [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md)
+- [docs/UPGRADE_LOG.md](docs/UPGRADE_LOG.md)
 - [docs/PATCH_CATALOG.md](docs/PATCH_CATALOG.md)

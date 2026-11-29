@@ -25,7 +25,7 @@ index ec1e9b7c18..2182b4a339 100644
  
  #include <memory>
  #include <optional>
-@@ -711,6 +712,11 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
+@@ -710,6 +711,11 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
  }
  
  std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
@@ -34,9 +34,9 @@ index ec1e9b7c18..2182b4a339 100644
 +    return net::HttpUtil::GenerateAcceptLanguageHeader(
 +        std::string(kpersona.Languages()));
 +  }
-   return ComputeAcceptLanguageFromPref(
-       content::ReduceAcceptLanguageUtils::GetLanguagesWithMaxCount(
-           profile_->IsOffTheRecord() ? language::GetIncognitoLanguageList(
+   return ComputeAcceptLanguageFromPref(language::GetLanguagesWithMaxCount(
+       profile_->IsOffTheRecord()
+           ? language::GetIncognitoLanguageList(pref_accept_language_.GetValue())
 diff --git a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc b/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
 index 0000000000..1111111111 100644
 --- a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc

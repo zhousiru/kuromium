@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-Source-only meta-repository on upstream Chromium `158.0.8127.88` (`src_overlay/` + 17 ordered patches). Provided as-is.
+Source-only meta-repository on upstream Chromium `159.0.8154.34` (`src_overlay/` + 17 ordered patches). Provided as-is.
 
 ---
 
@@ -24,11 +24,11 @@ Read-only diagnostic checks on Linux x86_64 headless (`--headless=new`, CPU Swif
 
 | Check | Result |
 |---|---:|
-| `tests/run_all.py --include-live-tls` | **6 / 6 pass** (`27.4s`, 31 invariants, 0 main-world leaks) |
+| `tests/run_all.py --include-live-tls` | **6 / 6 pass** (`28.0s`, 31 invariants, 0 main-world leaks) |
 | Sannysoft | **57 / 57 pass** |
 | Rebrowser Detector | **0 leaks** (all automatic checks green) |
 | CreepJS | **0% headless · 0% lies** (`25% like headless` from CPU SwiftShader) |
-| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 158 native JA4 & H2 · 0 leaks** |
+| `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 159 native JA4 & H2 · 0 leaks** |
 
 ---
 
@@ -77,7 +77,9 @@ with sync_playwright() as p:
 
 ## Docs
 
+- [CHANGELOG.md](CHANGELOG.md)
 - [docs/SDK_REFERENCE.md](docs/SDK_REFERENCE.md)
 - [docs/HARDWARE_GPU.md](docs/HARDWARE_GPU.md)
 - [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md)
+- [docs/UPGRADE_LOG.md](docs/UPGRADE_LOG.md)
 - [docs/PATCH_CATALOG.md](docs/PATCH_CATALOG.md)

@@ -197,7 +197,7 @@ def _sample_bucket(
         if not renderer.isascii() or not vendor.isascii():
             continue
 
-        # Normalize macOS Apple M5 -> M4 for current real-world Chrome 158 prevalence
+        # Normalize macOS Apple M5 -> M4 for current real-world Chrome 159 prevalence
         if "Apple M5" in renderer:
             renderer = renderer.replace("Apple M5", "Apple M4")
 
