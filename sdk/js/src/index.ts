@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
   HUMAN_PRESETS,
   HumanEngine,
@@ -48,10 +49,25 @@ export interface KuromiumLaunchOptions {
   colorScheme?: "light" | "dark";
   keyboardLayout?: string;
   ipv4Only?: boolean;
+  /** Rejected: SOCKS5 UDP ASSOCIATE is not implemented. */
   socks5Udp?: boolean;
   remoteDns?: boolean;
   gpuMode?: GpuMode;
+  /** Root variables only; derived keys are rejected. */
   persona?: Record<string, unknown>;
+  devicePixelRatio?: number;
+  deviceClass?: "desktop" | "laptop";
+  catalogIndex?: number;
+  uiLocale?: string;
+  officeFonts?: boolean;
+  windowsHello?: boolean;
+  webcam?: boolean;
+  bluetooth?: boolean;
+  /** undefined = auto (user namespaces available). */
+  sandbox?: boolean;
+  stripAutomationLifecycle?: boolean;
+  /** Real Windows fonts directory (font mode "real"). */
+  fontDir?: string;
   proxy?: string | { server: string; username?: string; password?: string; bypass?: string };
   humanize?: boolean;
   humanPreset?: HumanPreset;
@@ -80,6 +96,17 @@ const KUROMIUM_OPTION_KEYS = new Set<string>([
   "remoteDns",
   "gpuMode",
   "persona",
+  "devicePixelRatio",
+  "deviceClass",
+  "catalogIndex",
+  "uiLocale",
+  "officeFonts",
+  "windowsHello",
+  "webcam",
+  "bluetooth",
+  "sandbox",
+  "stripAutomationLifecycle",
+  "fontDir",
   "proxy",
   "humanize",
   "humanPreset",
@@ -107,11 +134,21 @@ export function resolveBinaryPath(explicit?: string): string {
   if (explicit) return explicit;
   if (process.env.KUROMIUM_BINARY) return process.env.KUROMIUM_BINARY;
   const home = os.homedir();
+  const perMilestone: string[] = [];
+  for (const root of ["/work/chromium/src/out", path.join(home, "build", "kuromium", "chromium", "src", "out")]) {
+    try {
+      const dirs = fs.readdirSync(root);
+      for (const prefix of ["release-m", "dev-m"]) {
+        for (const d of dirs.filter((n) => n.startsWith(prefix)).sort().reverse()) {
+          perMilestone.push(path.join(root, d, "kuromium"));
+        }
+      }
+    } catch {
+      // root absent
+    }
+  }
   const candidates = [
-    "/work/chromium/src/out/release/kuromium",
-    "/work/chromium/src/out/dev/kuromium",
-    path.join(home, "build", "kuromium", "chromium", "src", "out", "release", "kuromium"),
-    path.join(home, "build", "kuromium", "chromium", "src", "out", "dev", "kuromium"),
+    ...perMilestone,
     path.join(home, ".kuromium", "kuromium"),
     "/opt/kuromium/kuromium",
     "/usr/local/bin/kuromium",
@@ -178,7 +215,52 @@ export function seedWidevineHint(userDataDir: string, binaryPath: string): strin
   return null;
 }
 
+export const PERSONA_ROOT_KEYS = new Set<string>([
+  "seed", "os", "languages", "uiLocale", "timezone", "keyboardLayout",
+  "prefersDarkMode", "colorScheme", "geoLatitude", "geoLongitude", "geoAccuracy",
+  "geoEnabled", "webrtcPolicy", "webrtcPublicIp", "ipv4Only", "proxied", "noiseMode",
+  "audioNoiseEnabled", "rectsNoiseEnabled", "hardwareGpuMode", "devicePixelRatio",
+  "deviceClass", "catalogIndex", "officeFonts", "windowsHello", "hasWebcam",
+  "bluetoothAvailable",
+]);
+
+/** Throws for derived/unknown persona keys (the browser rejects them as well). */
+export function validateRootOverrides(overrides: Record<string, unknown>): Record<string, unknown> {
+  const bad = Object.keys(overrides).filter((k) => k !== "scope" && !PERSONA_ROOT_KEYS.has(k));
+  if (bad.length) {
+    throw new Error(
+      `Kuromium personas only accept root variables; derived keys are sampled by the browser: ${bad.sort().join(", ")}`,
+    );
+  }
+  return overrides;
+}
+
+export function userNamespaceSandboxAvailable(): boolean {
+  if (process.platform !== "linux") return true;
+  try {
+    return spawnSync("unshare", ["--user", "--map-root-user", "true"], { stdio: "ignore", timeout: 5000 }).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** `fontDir` is applied by the `kuromium` launcher wrapper; a bare `chrome` would silently ignore it. */
+function checkFontWrapper(executablePath: string): void {
+  const ok = path.basename(executablePath) === "kuromium" &&
+    fs.existsSync(path.join(path.dirname(executablePath), "fonts", "fonts-real.conf.template"));
+  if (!ok) {
+    throw new Error(
+      `fontDir needs the kuromium launcher wrapper (with fonts/fonts-real.conf.template next to it); ${executablePath} is not one. Point executablePath at <out dir or package>/kuromium.`,
+    );
+  }
+}
+
 export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
+  if (opts.socks5Udp) {
+    throw new Error(
+      "socks5Udp is not supported: Kuromium does not implement SOCKS5 UDP ASSOCIATE, so WebRTC UDP would leave the proxy.",
+    );
+  }
   const headless = opts.headless ?? true;
   const gpuMode: GpuMode = opts.gpuMode ?? "swiftshader";
   const hasDri =
@@ -187,7 +269,8 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
     fs.readdirSync("/dev/dri").some((n) => n.startsWith("renderD"));
   const useSwiftshader = gpuMode === "swiftshader" || (gpuMode === "auto" && !hasDri);
 
-  const args: string[] = ["--no-sandbox", "--disable-dev-shm-usage"];
+  const useSandbox = opts.sandbox ?? userNamespaceSandboxAvailable();
+  const args: string[] = useSandbox ? ["--disable-dev-shm-usage"] : ["--no-sandbox", "--disable-dev-shm-usage"];
   if (useSwiftshader) {
     args.push(
       "--use-angle=swiftshader",
@@ -208,6 +291,7 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
   }
 
   if (opts.persona) {
+    validateRootOverrides(opts.persona);
     const tmp = path.join(os.tmpdir(), `kuromium-js-${crypto.randomUUID()}.kuromium-tmp.json`);
     fs.writeFileSync(tmp, JSON.stringify(opts.persona), "utf-8");
     args.push(`--kuromium-persona-file=${tmp}`);
@@ -219,7 +303,14 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
     (opts.locale ? `${opts.locale},${opts.locale.split("-")[0]}` : undefined);
 
   if (opts.seed !== undefined) args.push(`--kuromium-seed=${opts.seed}`);
-  if (opts.os) args.push(`--kuromium-os=${opts.os}`);
+  if (opts.os) {
+    if (["macos", "mac", "darwin"].includes(opts.os.toLowerCase()) && os.arch() !== "arm64") {
+      throw new Error(
+        "os='macos' needs an arm64 host: every macOS persona is Apple Silicon, whose UA-CH architecture is 'arm', and the CPU architecture stays locked to the host.",
+      );
+    }
+    args.push(`--kuromium-os=${opts.os}`);
+  }
   if (tz) args.push(`--kuromium-timezone=${tz}`);
   if (langs) args.push(`--kuromium-languages=${langs}`);
   if (opts.webrtcIp) args.push(`--kuromium-webrtc-ip=${opts.webrtcIp}`);
@@ -232,7 +323,20 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
   if (opts.colorScheme) args.push(`--kuromium-color-scheme=${opts.colorScheme}`);
   if (opts.keyboardLayout) args.push(`--kuromium-keyboard-layout=${opts.keyboardLayout}`);
   if (opts.ipv4Only) args.push("--kuromium-ipv4-only");
-  if (opts.socks5Udp) args.push("--kuromium-socks5-udp");
+  if (proxyObj?.server) args.push("--kuromium-proxied");
+  if (opts.devicePixelRatio !== undefined) args.push(`--kuromium-dpr=${opts.devicePixelRatio}`);
+  if (opts.deviceClass) args.push(`--kuromium-device-class=${opts.deviceClass}`);
+  if (opts.catalogIndex !== undefined) args.push(`--kuromium-catalog-index=${opts.catalogIndex}`);
+  if (opts.uiLocale) args.push(`--kuromium-ui-locale=${opts.uiLocale}`);
+  for (const [flag, val] of [
+    ["office-fonts", opts.officeFonts],
+    ["windows-hello", opts.windowsHello],
+    ["webcam", opts.webcam],
+    ["bluetooth", opts.bluetooth],
+  ] as const) {
+    if (val !== undefined) args.push(`--kuromium-${flag}=${val ? "on" : "off"}`);
+  }
+  if (opts.stripAutomationLifecycle) args.push("--kuromium-strip-automation-lifecycle");
   if (opts.args) args.push(...opts.args);
 
   const ignoreDefaultArgs = [
@@ -243,25 +347,39 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
   ];
   if (!useSwiftshader) ignoreDefaultArgs.push("--enable-unsafe-swiftshader");
 
+  const executablePath = resolveBinaryPath(opts.executablePath);
+  if (opts.fontDir) checkFontWrapper(executablePath);
   return {
-    executablePath: resolveBinaryPath(opts.executablePath),
+    executablePath,
     headless,
     ignoreDefaultArgs,
     args,
+    chromiumSandbox: useSandbox,
+    ...(opts.fontDir ? { env: { ...process.env, KUROMIUM_FONT_DIR: opts.fontDir } } : {}),
     ...(proxyObj ? { proxy: proxyObj } : {}),
   };
+}
+
+const VIEWPORT_KEYS = ["viewport", "screen", "deviceScaleFactor", "isMobile"];
+
+/** default to the real persona-sized window, not a 1280x720 viewport. */
+export function defaultRealWindow(browser: any): any {
+  for (const name of ["newContext", "newPage"]) {
+    const orig = browser?.[name]?.bind(browser);
+    if (!orig) continue;
+    browser[name] = (ctxOpts: Record<string, unknown> = {}) =>
+      orig(VIEWPORT_KEYS.some((k) => k in ctxOpts) ? ctxOpts : { viewport: null, ...ctxOpts });
+  }
+  return browser;
 }
 
 export async function getPersona(cdpSession: CdpLike, scope?: string) {
   return cdpSession.send("Kuromium.getPersona", scope ? { scope } : {});
 }
 
+/** Only on a fresh (not yet navigated) context; root variables only. A persona is fixed once its context navigated. */
 export async function setPersona(cdpSession: CdpLike, overrides: Record<string, unknown>) {
-  return cdpSession.send("Kuromium.setPersona", overrides);
-}
-
-export async function onRestore(cdpSession: CdpLike, params: Record<string, unknown> = {}) {
-  return cdpSession.send("Kuromium.onRestore", params);
+  return cdpSession.send("Kuromium.setPersona", validateRootOverrides(overrides));
 }
 
 /**
@@ -402,7 +520,7 @@ export async function launch(
 ) {
   const { kuromiumOpts, pwOpts } = splitLaunchOptions(opts);
   const launchOpts = { ...buildLaunchOptions(kuromiumOpts), ...pwOpts };
-  const browser = await playwrightChromium.launch(launchOpts);
+  const browser = defaultRealWindow(await playwrightChromium.launch(launchOpts));
   if (kuromiumOpts.humanize) {
     patchBrowser(browser, {
       preset: kuromiumOpts.humanPreset,
@@ -439,7 +557,8 @@ export async function launchPersistentContext(
 ) {
   const { kuromiumOpts, pwOpts } = splitLaunchOptions(opts);
   const seed = ensurePersistentSeed(userDataDir, kuromiumOpts.seed);
-  const launchOpts = { ...buildLaunchOptions({ ...kuromiumOpts, seed }), ...pwOpts };
+  const launchOpts: Record<string, any> = { ...buildLaunchOptions({ ...kuromiumOpts, seed }), ...pwOpts };
+  if (!VIEWPORT_KEYS.some((k) => k in pwOpts)) launchOpts.viewport = null;
   seedWidevineHint(userDataDir, launchOpts.executablePath);
   const ctx = await playwrightChromium.launchPersistentContext(userDataDir, launchOpts);
   if (kuromiumOpts.humanize) {

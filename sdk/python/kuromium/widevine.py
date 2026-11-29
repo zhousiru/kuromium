@@ -4,7 +4,7 @@ Chromium discovers a sideloaded Widevine CDM on Linux by reading a hint file
 `<user-data-dir>/WidevineCdm/latest-component-updated-widevine-cdm` at early
 startup. Because Playwright passes `--disable-component-update`, a fresh profile
 never writes that hint file automatically. Pre-seeding it before launch lets a
-user-provided Widevine CDM initialize on launch #1 (RFC-0001 Wave 5).
+user-provided Widevine CDM initialize on launch #1.
 """
 
 from __future__ import annotations

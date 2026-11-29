@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Milestone 5 end-to-end verification: CDP Kuromium.*, Per-BrowserContext isolation,
-live on_restore re-seed, C++ Humanizer kinematics, persistent .kuromium-seed, and Python SDK."""
+fresh-context setPersona, C++ Humanizer kinematics, persistent .kuromium-seed, and Python SDK."""
 
 from __future__ import annotations
 
@@ -83,46 +83,44 @@ def main() -> int:
 
     try:
         with sync_playwright() as p:
-            # 1. Single browser process -> two isolated BrowserContexts (A vs B) + live setPersona + onRestore
+            # 1. one browser, two BrowserContexts with independent
+            #    personas set BEFORE their first navigation (root variables only).
             browser = kuromium.launch(p, executable_path=args.binary, seed=123456789)
-            ctx_a = browser.new_context(viewport={"width": 1280, "height": 720})
-            ctx_b = browser.new_context(viewport={"width": 1280, "height": 720})
+            ctx_a = browser.new_context()
+            ctx_b = browser.new_context()
             page_a = ctx_a.new_page()
             page_b = ctx_b.new_page()
-            page_a.goto(url, wait_until="domcontentloaded")
-            page_b.goto(url, wait_until="domcontentloaded")
-
             cdp_a = ctx_a.new_cdp_session(page_a)
             cdp_b = ctx_b.new_cdp_session(page_b)
-
             initial_a = kuromium.get_persona(cdp_a)
-            canvas_before_restore = _canvas_sig(page_a)
+            updated_b = kuromium.set_persona(cdp_b, seed="987654321", languages="ja-JP,ja")
+            page_a.goto(url, wait_until="domcontentloaded")
+            page_b.goto(url, wait_until="domcontentloaded")
+            info = "() => ({ lang: navigator.language, renderer: (() => { const g = document.createElement('canvas').getContext('webgl'); return g.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL); })() })"
+            obs_a = page_a.evaluate(info)
+            obs_b = page_b.evaluate(info)
+            report["contextIsolation"] = {"contextA": obs_a, "contextB": obs_b,
+                                          "seedA": initial_a.get("seed"), "seedB": updated_b.get("seed")}
+            if obs_a["lang"] != "en-US" or obs_b["lang"] != "ja-JP" or obs_b["renderer"] != updated_b.get("webglRenderer"):
+                failures.append(f"Per-BrowserContext persona isolation failed: A={obs_a} B={obs_b}")
 
-            # Mutate ONLY context B live to macOS (Apple M3 / MacIntel) without restarting browser!
-            updated_b = kuromium.set_persona(cdp_b, os="macOS", hardwareConcurrency=8)
-            plat_a = page_a.evaluate("() => ({ platform: navigator.platform, cores: navigator.hardwareConcurrency })")
-            plat_b = page_b.evaluate("() => ({ platform: navigator.platform, cores: navigator.hardwareConcurrency })")
-
-            report["contextIsolation"] = {
-                "contextA": plat_a,
-                "contextB": plat_b,
-                "updatedBPersonaOs": updated_b.get("os"),
-            }
-            if plat_a["platform"] != "Win32" or plat_b["platform"] != "MacIntel" or plat_b["cores"] != 8:
-                failures.append(f"Per-BrowserContext isolation failed: A={plat_a} B={plat_b}")
-
-            # 2. Live VM snapshot onRestore on Context A (changes Canvas hash without restarting Chrome!)
-            restored_a = kuromium.on_restore(cdp_a, seed=987654321)
-            canvas_after_restore = _canvas_sig(page_a)
-            report["onRestore"] = {
-                "oldSeed": initial_a.get("seed"),
-                "newSeed": restored_a.get("seed"),
-                "canvasBefore": canvas_before_restore,
-                "canvasAfter": canvas_after_restore,
-                "canvasChanged": canvas_before_restore != canvas_after_restore,
-            }
-            if canvas_before_restore == canvas_after_restore:
-                failures.append("Kuromium.onRestore did not change live Canvas fingerprint!")
+            # 2. Persona is fixed once the context navigated; onRestore is gone.
+            try:
+                kuromium.set_persona(cdp_a, seed="42")
+                failures.append("Kuromium.setPersona after navigation must be rejected")
+            except Exception as e:  # noqa: BLE001
+                report["fixedAfterNavigation"] = str(e)[:120]
+            try:
+                cdp_a.send("Kuromium.onRestore", {})
+                failures.append("Kuromium.onRestore must be rejected (removed)")
+            except Exception as e:  # noqa: BLE001
+                if "removed" not in str(e):
+                    failures.append(f"Kuromium.onRestore error should say it was removed: {e}")
+            try:
+                kuromium.set_persona(cdp_a, hardwareConcurrency=8)
+                failures.append("Derived key override must be rejected")
+            except ValueError:
+                pass
 
             # 3. C++ Humanizer CDP planners + Isolated-World SyncHumanEngine via Python SDK
             traj = cdp_a.send(
@@ -221,7 +219,7 @@ def main() -> int:
             print(f"FAIL: {f}", file=sys.stderr)
         return 1
 
-    print("PASS: All Milestone 5 SDK, Per-Context Isolation, onRestore, and Humanizer assertions passed.")
+    print("PASS: All Milestone 5 SDK, Per-Context Isolation, fixed-after-navigation, and Humanizer assertions passed.")
     return 0
 
 

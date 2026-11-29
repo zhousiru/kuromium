@@ -6,7 +6,8 @@ component("kuromium") {
   sources = [
     "cdp_handler.cc",
     "cdp_handler.h",
-    "device_corpus.inc",
+    "device_catalog.inc",
+    "font_compat_table.inc",
     "font_policy.cc",
     "font_policy.h",
     "gpu_profiles.cc",
@@ -24,6 +25,8 @@ component("kuromium") {
     "speech_voices.h",
     "webrtc_policy.cc",
     "webrtc_policy.h",
+    "windows_catalog.cc",
+    "windows_catalog.h",
   ]
 
   defines = [ "IS_KUROMIUM_IMPL" ]

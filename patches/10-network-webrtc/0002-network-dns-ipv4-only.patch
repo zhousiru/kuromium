@@ -1,5 +1,5 @@
-From bdd809638464b2b7e1817d0ec1d291cc93b1a646 Mon Sep 17 00:00:00 2001
-From: Kuromium Builder <builder@kuromium.local>
+From ec4aed5d307dd1ce729ed96a953e36f3ee0756a1 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
 Date: Sun, 29 Nov 2026 01:13:21 +0800
 Subject: [PATCH] Add unified IPv4-only DNS and IPv6 literal suppression (Wave
  7)
@@ -10,7 +10,7 @@ Subject: [PATCH] Add unified IPv4-only DNS and IPv6 literal suppression (Wave
  2 files changed, 12 insertions(+), 2 deletions(-)
 
 diff --git a/net/dns/BUILD.gn b/net/dns/BUILD.gn
-index 5f416202e1..6d068dc248 100644
+index 5f416202e1..c480dc51a5 100644
 --- a/net/dns/BUILD.gn
 +++ b/net/dns/BUILD.gn
 @@ -204,7 +204,8 @@ source_set("dns") {
@@ -24,7 +24,7 @@ index 5f416202e1..6d068dc248 100644
    public_deps = [
      ":dns_client",
 diff --git a/net/dns/host_resolver_manager.cc b/net/dns/host_resolver_manager.cc
-index ab286b869b..abc4c7f9a1 100644
+index ab286b869b..6947427eab 100644
 --- a/net/dns/host_resolver_manager.cc
 +++ b/net/dns/host_resolver_manager.cc
 @@ -3,6 +3,7 @@

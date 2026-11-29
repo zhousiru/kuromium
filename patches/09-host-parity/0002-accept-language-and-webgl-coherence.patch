@@ -1,20 +1,18 @@
-From cf2e933b655aae07d27f07d71e95489a3c09ad38 Mon Sep 17 00:00:00 2001
+From f1c7912a48c3918ed843cb2f085e963ec63855cb Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 20:35:00 +0800
-Subject: [PATCH] Fix HTTP Accept-Language parity, WebGL1/2 D3D11/Metal
- coherence, and non-incognito storage quota
+Subject: [PATCH] Fix HTTP Accept-Language parity and WebGL1/2 D3D11/Metal
+ coherence
 
 ---
- .../net/profile_network_context_service.cc    |  6 ++++
- .../modules/quota/deprecated_storage_quota.cc | 20 +++++++++++++
- .../renderer/modules/quota/storage_manager.cc | 11 +++++++
- .../webgl/webgl2_rendering_context_base.cc    | 20 +++++++++++++
- .../modules/webgl/webgl_debug_shaders.cc      | 11 +++++--
- .../webgl/webgl_rendering_context_base.cc     | 38 +++++++++++++++++++
- 6 files changed, 104 insertions(+), 2 deletions(-)
+ .../net/profile_network_context_service.cc    |  6 +++
+ .../webgl/webgl2_rendering_context_base.cc    | 26 ++++++++++++-
+ .../modules/webgl/webgl_debug_shaders.cc      | 14 ++++++-
+ .../webgl/webgl_rendering_context_base.cc     | 39 +++++++++++++++++++
+ 4 files changed, 82 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
-index ec1e9b7c18..2182b4a339 100644
+index ec1e9b7c18..5128040f79 100644
 --- a/chrome/browser/net/profile_network_context_service.cc
 +++ b/chrome/browser/net/profile_network_context_service.cc
 @@ -3,6 +3,7 @@
@@ -37,81 +35,8 @@ index ec1e9b7c18..2182b4a339 100644
    return ComputeAcceptLanguageFromPref(
        content::ReduceAcceptLanguageUtils::GetLanguagesWithMaxCount(
            profile_->IsOffTheRecord() ? language::GetIncognitoLanguageList(
-diff --git a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc b/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
-index 0000000000..1111111111 100644
---- a/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
-+++ b/third_party/blink/renderer/modules/quota/deprecated_storage_quota.cc
-@@ -30,6 +30,8 @@
- 
- #include "third_party/blink/renderer/modules/quota/deprecated_storage_quota.h"
- 
-+#include "components/kuromium/noise.h"
-+#include "components/kuromium/shared_state.h"
- #include <algorithm>
- 
- #include "base/location.h"
-@@ -72,6 +74,15 @@ void DeprecatedQueryStorageUsageAndQuotaCallback(
-     return;
-   }
- 
-+  const auto kpersona = kuromium::GetPersona();
-+  if (kpersona.enabled && quota_in_bytes > 0 &&
-+      quota_in_bytes <= 10737418240LL) {
-+    // Match navigator.storage.estimate() non-incognito desktop SSD quota.
-+    const uint64_t gib =
-+        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
-+    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
-+  }
-+
-   if (success_callback) {
-     success_callback->InvokeAndReportException(nullptr, usage_in_bytes,
-                                                quota_in_bytes);
-@@ -93,6 +104,14 @@ void RequestStorageQuotaCallback(V8StorageQuotaCallback* success_callback,
-     return;
-   }
- 
-+  const auto kpersona = kuromium::GetPersona();
-+  if (kpersona.enabled && quota_in_bytes > 0 &&
-+      quota_in_bytes <= 10737418240LL) {
-+    const uint64_t gib =
-+        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
-+    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
-+  }
-+
-   if (success_callback) {
-     success_callback->InvokeAndReportException(
-         nullptr,
-diff --git a/third_party/blink/renderer/modules/quota/storage_manager.cc b/third_party/blink/renderer/modules/quota/storage_manager.cc
-index ef1c723ac2..20c1c4a3d7 100644
---- a/third_party/blink/renderer/modules/quota/storage_manager.cc
-+++ b/third_party/blink/renderer/modules/quota/storage_manager.cc
-@@ -3,6 +3,8 @@
- // found in the LICENSE file.
- 
- #include "third_party/blink/renderer/modules/quota/storage_manager.h"
-+#include "components/kuromium/noise.h"
-+#include "components/kuromium/shared_state.h"
- 
- #include "mojo/public/cpp/bindings/callback_helpers.h"
- #include "third_party/blink/public/mojom/permissions/permission_status.mojom-blink.h"
-@@ -68,6 +70,15 @@ void QueryStorageUsageAndQuotaCallback(
-     return;
-   }
- 
-+  const auto kpersona = kuromium::GetPersona();
-+  if (kpersona.enabled && quota_in_bytes > 0 &&
-+      quota_in_bytes <= 10737418240LL) {
-+    // Replace Chromium's hardcoded 10 GiB off-the-record quota with a
-+    // deterministic per-seed desktop SSD quota (~180-560 GiB).
-+    const uint64_t gib =
-+        180ULL + (kuromium::Mix64(kpersona.seed ^ 0x5105ULL) % 380ULL);
-+    quota_in_bytes = static_cast<int64_t>(gib * 1024ULL * 1024ULL * 1024ULL);
-+  }
-   StorageEstimate* estimate = StorageEstimate::Create();
-   estimate->setUsage(usage_in_bytes);
-   estimate->setQuota(quota_in_bytes);
 diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
-index 0000000000..1111111111 100644
+index 9eb36fe26c..8a97b50cff 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
 @@ -3,6 +3,8 @@
@@ -123,7 +48,7 @@ index 0000000000..1111111111 100644
  
  #include <memory>
  
-@@ -5055,8 +5057,30 @@ ScriptValue WebGL2RenderingContextBase::GetInt64Parameter(
+@@ -5056,8 +5058,30 @@ ScriptValue WebGL2RenderingContextBase::GetInt64Parameter(
      ScriptState* script_state,
      GLenum pname) {
    GLint64 value = 0;
@@ -156,7 +81,7 @@ index 0000000000..1111111111 100644
  }
  
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc b/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
-index 0bd94e997d..8667fd30fe 100644
+index 0bd94e997d..aa83568b10 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_debug_shaders.cc
 @@ -24,6 +24,7 @@
@@ -188,7 +113,7 @@ index 0bd94e997d..8667fd30fe 100644
  
  bool WebGLDebugShaders::Supported(WebGLRenderingContextBase* context) {
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 5ed1bd1f76..68810caa1d 100644
+index abe3aea674..39a18d8ffe 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -8080,6 +8080,15 @@ ScriptValue WebGLRenderingContextBase::GetFloatParameter(
@@ -266,3 +191,4 @@ index 5ed1bd1f76..68810caa1d 100644
      case GL_VIEWPORT:
 -- 
 2.55.0
+

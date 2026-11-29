@@ -126,4 +126,10 @@ USER builder
 RUN DEPOT_TOOLS_UPDATE=1 gclient --version
 
 ENV DEPOT_TOOLS_UPDATE=0
+
+# fontTools for build-time font edits (compat-mode flag emoji: scripts/strip_flag_emoji.py).
+USER root
+RUN /opt/verify-venv/bin/pip install --no-cache-dir fonttools
+USER builder
+
 WORKDIR /work

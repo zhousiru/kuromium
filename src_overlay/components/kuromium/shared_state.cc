@@ -2,21 +2,32 @@
 
 #include "components/kuromium/shared_state.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "base/command_line.h"
+#include "base/base_paths.h"
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "base/json/json_writer.h"
+#include "base/path_service.h"
+#include "base/values.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/memory/raw_ptr_exclusion.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/synchronization/lock.h"
 #include "build/build_config.h"
+#include "components/kuromium/windows_catalog.h"
 
 #if BUILDFLAG(IS_POSIX)
 #include <sys/mman.h>
@@ -101,6 +112,7 @@ struct BrowserRegistry {
   std::unique_ptr<ShmSlot> default_slot;
   std::map<const void*, std::unique_ptr<ShmSlot>> contexts;
   std::map<int, const void*> child_to_context;
+  std::set<const void*> navigated;
 };
 
 BrowserRegistry& GetRegistry() {
@@ -117,10 +129,53 @@ std::string ExtractPrimaryLanguage(std::string_view languages) {
   return first.empty() ? std::string("en-US") : std::string(first);
 }
 
+std::vector<std::string> SplitFeatures(const base::CommandLine& cmd,
+                                       const char* sw) {
+  if (!cmd.HasSwitch(sw)) return {};
+  return base::SplitString(cmd.GetSwitchValueASCII(sw), ",",
+                           base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+}
+
+bool FeatureListed(const std::vector<std::string>& list, std::string_view f) {
+  for (const std::string& item : list) {
+    // Entries may carry "<Trial" / ":param" suffixes.
+    std::string_view name(item);
+    size_t cut = name.find_first_of("<:");
+    if (cut != std::string_view::npos) name = name.substr(0, cut);
+    if (name == f) return true;
+  }
+  return false;
+}
+
+void SetFeatures(base::CommandLine* cmd, const char* sw,
+                 const std::vector<std::string>& list) {
+  cmd->RemoveSwitch(sw);
+  if (!list.empty()) {
+    cmd->AppendSwitchASCII(sw, base::JoinString(list, ","));
+  }
+}
+
+// Windows-stable 100% Finch rollouts of web-observable features
+// (windows_catalog.cc). Explicit caller switches win.
+void ApplyWindowsStableFeatures(base::CommandLine* cmd) {
+  std::vector<std::string> enabled = SplitFeatures(*cmd, "enable-features");
+  std::vector<std::string> disabled = SplitFeatures(*cmd, "disable-features");
+  for (const std::string& f : WindowsStableDisabledFeatures()) {
+    if (!FeatureListed(enabled, f) && !FeatureListed(disabled, f)) {
+      disabled.push_back(f);
+    }
+  }
+  SetFeatures(cmd, "disable-features", disabled);
+}
+
+// Single table for Playwright/automation defaults that change web-observable
+// behaviour (HTTPS upgrades, paint holding, ...). Playwright's lifecycle
+// switches (background throttling, renderer backgrounding, bfcache) are kept by
+// default because automation reliability depends on them; callers can opt into
+// real-Chrome lifecycle with --kuromium-strip-automation-lifecycle.
 void ScrubSensitiveCommandLineSwitches(base::CommandLine* cmd,
                                        const KuromiumPersona& persona) {
   if (!cmd) return;
-  // Remove Playwright/Puppeteer automation-revealing switches.
   cmd->RemoveSwitch("enable-automation");
   cmd->RemoveSwitch("user-agent");
   cmd->RemoveSwitch("disable-ipc-flooding-protection");
@@ -132,27 +187,28 @@ void ScrubSensitiveCommandLineSwitches(base::CommandLine* cmd,
     cmd->RemoveSwitch("enable-unsafe-swiftshader");
     cmd->RemoveSwitch("use-webgpu-adapter");
   }
+  if (persona.enabled && cmd->HasSwitch("kuromium-strip-automation-lifecycle")) {
+    cmd->RemoveSwitch("disable-back-forward-cache");
+    cmd->RemoveSwitch("disable-background-timer-throttling");
+    cmd->RemoveSwitch("disable-renderer-backgrounding");
+    cmd->RemoveSwitch("disable-backgrounding-occluded-windows");
+  }
 
-  // Strip ThirdPartyStoragePartitioning / AutomationControlled from
-  // --disable-features so Rebrowser storagePartitioning check passes cleanly.
   if (cmd->HasSwitch("disable-features")) {
-    std::string raw = cmd->GetSwitchValueASCII("disable-features");
-    std::vector<std::string> parts = base::SplitString(
-        raw, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+    static constexpr std::string_view kStrip[] = {
+        "ThirdPartyStoragePartitioning", "AutomationControlled",
+        "ImprovedCookieControls", "AvoidUnnecessaryBeforeUnloadCheckSync",
+        "HttpsUpgrades", "HttpsFirstBalancedModeAutoEnable", "PaintHolding",
+    };
     std::vector<std::string> kept;
-    kept.reserve(parts.size());
-    for (const std::string& f : parts) {
-      if (f == "ThirdPartyStoragePartitioning" ||
-          f == "AutomationControlled" ||
-          f == "ImprovedCookieControls") {
-        continue;
+    for (const std::string& f : SplitFeatures(*cmd, "disable-features")) {
+      bool strip = false;
+      for (std::string_view s : kStrip) {
+        if (f == s) strip = true;
       }
-      kept.push_back(f);
+      if (!strip) kept.push_back(f);
     }
-    cmd->RemoveSwitch("disable-features");
-    if (!kept.empty()) {
-      cmd->AppendSwitchASCII("disable-features", base::JoinString(kept, ","));
-    }
+    SetFeatures(cmd, "disable-features", kept);
   }
 
   std::vector<std::string> to_remove;
@@ -164,6 +220,73 @@ void ScrubSensitiveCommandLineSwitches(base::CommandLine* cmd,
   }
   for (const auto& name : to_remove) {
     cmd->RemoveSwitch(name);
+  }
+}
+
+// Chromium on Linux discovers a component-updated Widevine CDM
+// through <user-data-dir>/WidevineCdm/latest-component-updated-widevine-cdm.
+// Writing it here (browser start, before component registration) covers every
+// profile, including Playwright's temporary non-persistent ones.
+void SeedWidevineHint(const base::CommandLine& cmd) {
+  if (!cmd.HasSwitch("user-data-dir")) return;
+  const char* disabled = std::getenv("KUROMIUM_WIDEVINE");
+  if (disabled && (std::string_view(disabled) == "0" ||
+                   std::string_view(disabled) == "off")) {
+    return;
+  }
+  std::vector<base::FilePath> candidates;
+  if (const char* custom = std::getenv("KUROMIUM_WIDEVINE_CDM")) {
+    candidates.emplace_back(custom);
+  } else {
+    base::FilePath exe_dir;
+    if (base::PathService::Get(base::DIR_EXE, &exe_dir)) {
+      candidates.push_back(exe_dir.AppendASCII("WidevineCdm"));
+    }
+    if (const char* cache = std::getenv("KUROMIUM_CACHE_DIR")) {
+      candidates.push_back(base::FilePath(cache).AppendASCII("WidevineCdm"));
+    } else if (const char* home = std::getenv("HOME")) {
+      candidates.push_back(
+          base::FilePath(home).AppendASCII(".kuromium").AppendASCII("WidevineCdm"));
+    }
+  }
+  for (const base::FilePath& cdm : candidates) {
+    if (!base::PathExists(cdm.AppendASCII("manifest.json"))) continue;
+    base::FilePath resolved = base::MakeAbsoluteFilePath(cdm);
+    base::FilePath hint_dir =
+        cmd.GetSwitchValuePath("user-data-dir").AppendASCII("WidevineCdm");
+    base::CreateDirectory(hint_dir);
+    base::DictValue d;
+    d.Set("Path", resolved.value());
+    std::string json;
+    base::JSONWriter::Write(d, &json);
+    base::WriteFile(hint_dir.AppendASCII("latest-component-updated-widevine-cdm"),
+                    json);
+    return;
+  }
+}
+
+// the real window follows the persona. DSF equals the
+// persona DPR (no claimed DPR without real layout snapping) and the window is
+// maximized on the persona's work area (outer == avail).
+void ApplyDisplaySwitches(base::CommandLine* cmd, const KuromiumPersona& p) {
+  if (!p.enabled) return;
+  if (!cmd->HasSwitch("force-device-scale-factor") &&
+      std::fabs(p.device_pixel_ratio - 1.0f) > 0.01f) {
+    cmd->AppendSwitchASCII("force-device-scale-factor",
+                           base::NumberToString(p.device_pixel_ratio));
+  }
+  if (!cmd->HasSwitch("window-size")) {
+    // headless=new draws the real browser UI, so the window size is the outer
+    // size: maximized => outer == avail and the viewport is 87 DIP shorter.
+    const int w = p.avail_width;
+    const int h = p.avail_height;
+    cmd->AppendSwitchASCII("window-size", base::NumberToString(w) + "," +
+                                              base::NumberToString(h));
+  }
+  if (!cmd->HasSwitch("window-position")) {
+    cmd->AppendSwitchASCII("window-position",
+                           base::NumberToString(p.window_screen_x) + "," +
+                               base::NumberToString(p.window_screen_y));
   }
 }
 
@@ -229,6 +352,13 @@ void InitBrowserPersona(base::CommandLine* cmd) {
   reg.default_slot = CreateWritableSlot(persona);
   reg.initialized = true;
 
+  if (cmd && persona.IsWindows()) {
+    ApplyWindowsStableFeatures(cmd);
+  }
+  if (cmd) {
+    ApplyDisplaySwitches(cmd, persona);
+    SeedWidevineHint(*cmd);
+  }
   ScrubSensitiveCommandLineSwitches(cmd, persona);
 }
 
@@ -341,36 +471,31 @@ void RemoveContextPersona(const void* context_key) {
   auto& reg = GetRegistry();
   base::AutoLock guard(reg.lock);
   reg.contexts.erase(context_key);
+  reg.navigated.erase(context_key);
 }
 
-KuromiumPersona ReseedContextPersona(const void* context_key, uint64_t new_seed) {
+void OnMainFrameCommit(const void* context_key, std::string_view url_scheme) {
+  if (!context_key) return;
+  if (url_scheme != "http" && url_scheme != "https" && url_scheme != "file" &&
+      url_scheme != "data" && url_scheme != "blob") {
+    return;
+  }
   auto& reg = GetRegistry();
   base::AutoLock guard(reg.lock);
-  if (!reg.initialized) {
-    reg.default_slot = CreateWritableSlot(BuildDefaultPersona(new_seed));
-    reg.initialized = true;
-    return ReadSeqlock(reg.default_slot->mapped);
-  }
+  reg.navigated.insert(context_key);
+}
 
-  ShmSlot* slot = reg.default_slot.get();
-  if (context_key != nullptr) {
-    auto it = reg.contexts.find(context_key);
-    if (it != reg.contexts.end()) {
-      slot = it->second.get();
-    }
-  }
-  KuromiumPersona p = ReadSeqlock(slot->mapped);
-  ReseedPersona(&p, new_seed);
-  ApplyOsPresetToPersona(&p, p.OsFamily(), p.seed);
-  WriteSeqlock(slot->mapped, p);
-  if (context_key == nullptr) {
-    for (auto& [k, ctx_slot] : reg.contexts) {
-      if (ctx_slot && ctx_slot->mapped) {
-        WriteSeqlock(ctx_slot->mapped, p);
-      }
-    }
-  }
-  return p;
+bool IsContextNavigated(const void* context_key) {
+  auto& reg = GetRegistry();
+  base::AutoLock guard(reg.lock);
+  return context_key ? reg.navigated.count(context_key) > 0
+                     : !reg.navigated.empty();
+}
+
+bool AnyContextNavigated() {
+  auto& reg = GetRegistry();
+  base::AutoLock guard(reg.lock);
+  return !reg.navigated.empty();
 }
 
 KuromiumPersona GetPersona() {

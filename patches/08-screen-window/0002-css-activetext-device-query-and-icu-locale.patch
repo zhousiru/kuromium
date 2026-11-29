@@ -1,4 +1,4 @@
-From 1e34ae54b45646ef2e330bc6b00a8d170ff319c5 Mon Sep 17 00:00:00 2001
+From 67d0b691b86d29d3e0d66828589d4075fb057c3c Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:35:19 +0800
 Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
@@ -6,14 +6,14 @@ Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
 
 ---
  content/renderer/BUILD.gn                     |  1 +
- content/renderer/renderer_main.cc             | 23 +++++++++++++++++++
- .../blink/renderer/core/css/media_values.cc   |  8 +++++++
- .../renderer/core/layout/layout_theme.cc      | 19 +++++++++++++--
- .../linux/font_unique_name_lookup_linux.cc    | 16 ++++++++++++-
- 5 files changed, 64 insertions(+), 3 deletions(-)
+ content/renderer/renderer_main.cc             | 23 +++++++++++++
+ .../blink/renderer/core/css/media_values.cc   |  8 +++++
+ .../renderer/core/layout/layout_theme.cc      | 32 +++++++++++++++++--
+ .../linux/font_unique_name_lookup_linux.cc    | 31 +++++++++++++++---
+ 5 files changed, 88 insertions(+), 7 deletions(-)
 
 diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
-index cf78814644..0fb4a5ae00 100644
+index cf78814644..f7f6d2eebf 100644
 --- a/content/renderer/BUILD.gn
 +++ b/content/renderer/BUILD.gn
 @@ -238,6 +238,7 @@ target(link_target_type, "renderer") {
@@ -25,7 +25,7 @@ index cf78814644..0fb4a5ae00 100644
      "//components/metrics:single_sample_metrics",
      "//components/performance_manager/scenario_api",
 diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
-index 3066ee6c66..7b31319312 100644
+index 3066ee6c66..8b1f7bf429 100644
 --- a/content/renderer/renderer_main.cc
 +++ b/content/renderer/renderer_main.cc
 @@ -36,6 +36,7 @@
@@ -66,7 +66,7 @@ index 3066ee6c66..7b31319312 100644
  
  #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_LINUX) && !BUILDFLAG(IS_CHROMEOS)
 diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
-index 71dbecafc3..d91752f7e8 100644
+index 086d2a505a..d6b1a1be2a 100644
 --- a/third_party/blink/renderer/core/css/media_values.cc
 +++ b/third_party/blink/renderer/core/css/media_values.cc
 @@ -166,6 +166,10 @@ double MediaValues::CalculateDynamicViewportHeight(LocalFrame* frame) {
@@ -92,18 +92,38 @@ index 71dbecafc3..d91752f7e8 100644
        frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
    int device_height = screen_info.rect.height();
 diff --git a/third_party/blink/renderer/core/layout/layout_theme.cc b/third_party/blink/renderer/core/layout/layout_theme.cc
-index 253df40084..0281cbfcfb 100644
+index 253df40084..c09cb1b795 100644
 --- a/third_party/blink/renderer/core/layout/layout_theme.cc
 +++ b/third_party/blink/renderer/core/layout/layout_theme.cc
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
   */
  
  #include "third_party/blink/renderer/core/layout/layout_theme.h"
 +#include "components/kuromium/shared_state.h"
++#include "components/kuromium/windows_catalog.h"
  
  #include "build/build_config.h"
  #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
-@@ -653,8 +654,15 @@ Color LayoutTheme::DefaultSystemColor(CSSValueID css_value_id,
+@@ -632,6 +634,18 @@ base::TimeDelta LayoutTheme::CaretBlinkInterval() const {
+ 
+ Color LayoutTheme::SystemColor(CSSValueID css_value_id,
+                                const ColorThemeInfo& theme_info) const {
++  {
++    // Windows GetSysColor() defaults (windows_catalog.cc) for the
++    // light scheme, where Blink's Linux table differs.
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.IsWindows() &&
++        theme_info.color_scheme != mojom::blink::ColorScheme::kDark) {
++      if (auto argb = kuromium::WindowsSystemColor(
++              GetCSSValueName(css_value_id))) {
++        return Color::FromRGBA32(*argb);
++      }
++    }
++  }
+   if (theme_info.color_provider && !WebTestSupport::IsRunningWebTest()) {
+     return SystemColorFromColorProvider(css_value_id, theme_info);
+   }
+@@ -653,8 +667,15 @@ Color LayoutTheme::DefaultSystemColor(CSSValueID css_value_id,
        return RuntimeEnabledFeatures::CSSAccentColorKeywordEnabled()
                   ? GetAccentColorText(theme_info)
                   : Color();
@@ -120,7 +140,7 @@ index 253df40084..0281cbfcfb 100644
      case CSSValueID::kButtonborder:
      // The following system colors were deprecated to default to ButtonBorder.
      case CSSValueID::kActiveborder:
-@@ -787,10 +795,17 @@ Color LayoutTheme::SystemColorFromColorProvider(
+@@ -787,10 +808,17 @@ Color LayoutTheme::SystemColorFromColorProvider(
    const ui::ColorProvider* color_provider = theme_info.color_provider;
    SkColor system_theme_color;
    switch (css_value_id) {
@@ -140,7 +160,7 @@ index 253df40084..0281cbfcfb 100644
      case CSSValueID::kButtonhighlight:
      case CSSValueID::kButtonshadow:
 diff --git a/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc b/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
-index 8aae082c76..fd9e2ea22c 100644
+index 8aae082c76..fba375b77c 100644
 --- a/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
 +++ b/third_party/blink/renderer/platform/fonts/linux/font_unique_name_lookup_linux.cc
 @@ -3,6 +3,8 @@
@@ -152,30 +172,42 @@ index 8aae082c76..fd9e2ea22c 100644
  
  #include "base/logging.h"
  #include "third_party/blink/public/platform/linux/web_sandbox_support.h"
-@@ -23,10 +25,22 @@ sk_sp<SkTypeface> FontUniqueNameLookupLinux::MatchUniqueName(
+@@ -23,11 +25,30 @@ sk_sp<SkTypeface> FontUniqueNameLookupLinux::MatchUniqueName(
      return nullptr;
    }
  
+-  if (!Platform::Current()
+-           ->GetSandboxSupport()
+-           ->MatchFontByPostscriptNameOrFullFontName(
+-               font_unique_name.Utf8(Utf8ConversionMode::kStrict).c_str(),
+-               &uniquely_matched_font)) {
 +  const auto kpersona = kuromium::GetPersona();
 +  std::string lookup_name =
 +      font_unique_name.Utf8(Utf8ConversionMode::kStrict);
 +  if (!kuromium::IsFontFamilyAllowed(lookup_name, kpersona)) {
 +    return nullptr;
 +  }
-+  if (std::string mapped =
-+          kuromium::MapLocalFontUniqueName(lookup_name, kpersona);
-+      !mapped.empty()) {
-+    lookup_name = std::move(mapped);
++  // compat mode resolves local() through the same alias table
++  // as fontconfig (font_compat_table.inc); full-name spelling varies per font.
++  std::vector<std::string> candidates =
++      kuromium::MapLocalFontUniqueNameCandidates(lookup_name, kpersona);
++  if (candidates.empty()) {
++    candidates.push_back(lookup_name);
 +  }
-+
-   if (!Platform::Current()
-            ->GetSandboxSupport()
-            ->MatchFontByPostscriptNameOrFullFontName(
--               font_unique_name.Utf8(Utf8ConversionMode::kStrict).c_str(),
-+               lookup_name.c_str(),
-                &uniquely_matched_font)) {
++  bool matched = false;
++  for (const std::string& candidate : candidates) {
++    if (Platform::Current()
++            ->GetSandboxSupport()
++            ->MatchFontByPostscriptNameOrFullFontName(candidate.c_str(),
++                                                      &uniquely_matched_font)) {
++      matched = true;
++      break;
++    }
++  }
++  if (!matched) {
      return nullptr;
    }
+ 
 -- 
 2.55.0
 

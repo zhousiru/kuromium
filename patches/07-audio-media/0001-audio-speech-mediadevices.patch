@@ -1,4 +1,4 @@
-From e3dfaf392cb71ab1fd9ec3c4d53392d75e456544 Mon Sep 17 00:00:00 2001
+From cc823d7554f177f9ff7854b7dbf109576e708f41 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:04:42 +0800
 Subject: [PATCH] Add WebAudio deterministic noise, OS-authentic
@@ -9,11 +9,10 @@ Subject: [PATCH] Add WebAudio deterministic noise, OS-authentic
  .../modules/speech/speech_synthesis.cc        | 34 +++++++++++++++++++
  .../modules/webaudio/analyser_node.cc         | 15 ++++++++
  .../modules/webaudio/offline_audio_context.cc | 20 +++++++++++
- v8                                            |  2 +-
- 5 files changed, 83 insertions(+), 1 deletion(-)
+ 4 files changed, 82 insertions(+)
 
 diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
-index cbdf6f2c9b..d5752a73a2 100644
+index cbdf6f2c9b..02e446882b 100644
 --- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
 +++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
 @@ -3,6 +3,7 @@
@@ -44,7 +43,7 @@ index cbdf6f2c9b..d5752a73a2 100644
    result_tracker->Resolve(media_devices);
    tracer->End();
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index 891a81543b..bde4ccfde7 100644
+index 891a81543b..d7eaa5d0a8 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -45,6 +45,8 @@
@@ -96,7 +95,7 @@ index 891a81543b..bde4ccfde7 100644
  }
  
 diff --git a/third_party/blink/renderer/modules/webaudio/analyser_node.cc b/third_party/blink/renderer/modules/webaudio/analyser_node.cc
-index 4bc4b15f4b..291dc57f73 100644
+index 4bc4b15f4b..4ad8fd08da 100644
 --- a/third_party/blink/renderer/modules/webaudio/analyser_node.cc
 +++ b/third_party/blink/renderer/modules/webaudio/analyser_node.cc
 @@ -30,6 +30,10 @@
@@ -129,7 +128,7 @@ index 4bc4b15f4b..291dc57f73 100644
  
  void AnalyserNode::getByteFrequencyData(NotShared<DOMUint8Array> array) {
 diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-index baf8b320c6..bf120708ca 100644
+index baf8b320c6..a2dc6b18ee 100644
 --- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 @@ -53,6 +53,10 @@

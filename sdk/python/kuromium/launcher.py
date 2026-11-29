@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
 import random
 import socket
 import subprocess
 import time
 import urllib.request
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any
 
-from .fingerprint import PersonaProfile, generate_browserforge_persona
+from .fingerprint import PersonaProfile, validate_root_overrides, write_persona_file
 from .geoip import resolve_geoip
 from .gpu import has_accessible_hardware_gpu
 from .human import HumanPreset, patch_browser, patch_browser_async, patch_context, patch_context_async
@@ -30,11 +32,11 @@ def _default_binary() -> str:
     if env_bin:
         return env_bin
     home = Path.home()
+    out_roots = (Path("/work/chromium/src/out"), home / "build" / "kuromium" / "chromium" / "src" / "out")
+    per_milestone = [d / "kuromium" for root in out_roots if root.is_dir()
+                     for d in sorted(root.glob("release-m*"), reverse=True) + sorted(root.glob("dev-m*"), reverse=True)]
     for candidate in (
-        Path("/work/chromium/src/out/release/kuromium"),
-        Path("/work/chromium/src/out/dev/kuromium"),
-        home / "build" / "kuromium" / "chromium" / "src" / "out" / "release" / "kuromium",
-        home / "build" / "kuromium" / "chromium" / "src" / "out" / "dev" / "kuromium",
+        *per_milestone,
         home / ".kuromium" / "kuromium",
         Path("/opt/kuromium/kuromium"),
         Path("/usr/local/bin/kuromium"),
@@ -42,6 +44,17 @@ def _default_binary() -> str:
         if candidate.is_file():
             return str(candidate)
     raise FileNotFoundError("Set KUROMIUM_BINARY or pass executable_path explicitly.")
+
+
+def _check_font_wrapper(executable_path: str) -> None:
+    """`font_dir` is applied by the `kuromium` launcher wrapper (fontconfig + font mode);
+    a bare `chrome` binary would silently ignore it."""
+    exe = Path(executable_path)
+    if not (exe.name == "kuromium" and (exe.parent / "fonts" / "fonts-real.conf.template").is_file()):
+        raise ValueError(
+            f"font_dir needs the kuromium launcher wrapper (with fonts/fonts-real.conf.template next to it); "
+            f"{executable_path!r} is not one. Point executable_path at <out dir or package>/kuromium."
+        )
 
 
 def _ensure_persistent_seed(user_data_dir: str | Path, explicit_seed: int | str | None) -> int | str | None:
@@ -118,6 +131,17 @@ _KUROMIUM_OPTION_KEYS = frozenset({
     "human_preset",
     "human_config",
     "args",
+    "device_pixel_ratio",
+    "device_class",
+    "catalog_index",
+    "ui_locale",
+    "office_fonts",
+    "windows_hello",
+    "webcam",
+    "bluetooth",
+    "sandbox",
+    "strip_automation_lifecycle",
+    "font_dir",
 })
 
 
@@ -146,13 +170,27 @@ def build_launch_options(
     gpu_mode: str = "swiftshader",
     gpu_pci: str | None = None,
     args: list[str] | None = None,
+    device_pixel_ratio: float | None = None,
+    device_class: str | None = None,
+    catalog_index: int | None = None,
+    ui_locale: str | None = None,
+    office_fonts: bool | None = None,
+    windows_hello: bool | None = None,
+    webcam: bool | None = None,
+    bluetooth: bool | None = None,
+    sandbox: bool | None = None,
+    strip_automation_lifecycle: bool = False,
+    font_dir: str | os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
     """Build Playwright launch kwargs configured for stealth Kuromium.
 
     Key options:
-      - `browserforge=True`: sample a real-world Bayesian joint-distribution desktop
-        persona via BrowserForge, normalized under RFC-0001 Self-Consistency Axioms,
-        and inject it into C++ shared memory at tick 0 via `--kuromium-persona-file`.
+      - Hardware is sampled by the browser from its BrowserForge-derived catalog; `browserforge=` is accepted for compatibility and ignored.
+        Only root variables can be overridden (`persona=` dict, CLI-style kwargs).
+      - `socks5_udp=True` is rejected: SOCKS5 UDP ASSOCIATE is not implemented and
+        WebRTC UDP must never bypass the proxy.
+      - `sandbox`: None = auto (enabled when user namespaces work), True/False forces.
+      - `font_dir`: real Windows fonts directory (font mode `real`).
       - `gpu_mode`: `"swiftshader"` | `"hardware"` | `"auto"`.
       - `ipv4_only=True`: unified IPv4-only DNS + IPv6 literal + WebRTC policy.
       - `remote_dns=True`: prevent local DNS leaks when `proxy` is configured.
@@ -179,10 +217,21 @@ def build_launch_options(
         or (gpu_mode == "auto" and not has_accessible_hardware_gpu(gpu_pci))
     )
 
+    if socks5_udp:
+        raise ValueError(
+            "socks5_udp=True is not supported: Kuromium does not implement SOCKS5 UDP "
+            "ASSOCIATE, so WebRTC UDP would leave the proxy."
+        )
+    if browserforge:
+        warnings.warn("browserforge= is ignored: the browser samples hardware from its catalog.",
+                      DeprecationWarning, stacklevel=2)
+    use_sandbox = _userns_sandbox_available() if sandbox is None else bool(sandbox)
+
     launch_args = [
-        "--no-sandbox",
         "--disable-dev-shm-usage",
     ]
+    if not use_sandbox:
+        launch_args.insert(0, "--no-sandbox")
     if use_swiftshader:
         launch_args.extend([
             "--use-angle=swiftshader",
@@ -203,36 +252,20 @@ def build_launch_options(
         if proxy_url.lower().startswith("socks"):
             launch_args.append("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1")
 
-    # BrowserForge / explicit PersonaProfile handoff into C++ shared memory
-    persona_obj: PersonaProfile | None = None
+    # Root-only persona overrides handed to the C++ sampler.
     if isinstance(persona, PersonaProfile):
-        persona_obj = persona
-    elif browserforge and persona is None:
-        persona_obj = generate_browserforge_persona(
-            os_name=os_name or "windows",
-            seed=seed,
-            timezone=timezone,
-            languages=languages,
-            prefers_dark_mode=(color_scheme == "dark") if color_scheme else None,
-        )
-
-    if persona_obj is not None:
-        pfile = persona_obj.write_temp_file()
-        launch_args.append(f"--kuromium-persona-file={pfile}")
-        if seed is None:
-            seed = persona_obj.seed
+        launch_args.append(f"--kuromium-persona-file={persona.write_temp_file()}")
     elif isinstance(persona, dict):
-        import json as _json
-        import tempfile as _tf
-
-        fd, path = _tf.mkstemp(prefix="kuromium-persona-", suffix=".kuromium-tmp.json")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            _json.dump(persona, f)
-        launch_args.append(f"--kuromium-persona-file={path}")
+        launch_args.append(f"--kuromium-persona-file={write_persona_file(validate_root_overrides(dict(persona)))}")
 
     if seed is not None:
         launch_args.append(f"--kuromium-seed={seed}")
     if os_name:
+        if os_name.lower() in ("macos", "mac", "darwin") and platform.machine().lower() not in ("arm64", "aarch64"):
+            raise ValueError(
+                "os_name='macos' needs an arm64 host: every macOS persona is Apple Silicon, whose "
+                "UA-CH architecture is 'arm', and the CPU architecture stays locked to the host."
+            )
         launch_args.append(f"--kuromium-os={os_name}")
     if timezone:
         launch_args.append(f"--kuromium-timezone={timezone}")
@@ -257,8 +290,22 @@ def build_launch_options(
         launch_args.append(f"--kuromium-keyboard-layout={keyboard_layout}")
     if ipv4_only:
         launch_args.append("--kuromium-ipv4-only")
-    if socks5_udp:
-        launch_args.append("--kuromium-socks5-udp")
+    if proxy_url:
+        launch_args.append("--kuromium-proxied")
+    if device_pixel_ratio is not None:
+        launch_args.append(f"--kuromium-dpr={device_pixel_ratio}")
+    if device_class:
+        launch_args.append(f"--kuromium-device-class={device_class}")
+    if catalog_index is not None:
+        launch_args.append(f"--kuromium-catalog-index={catalog_index}")
+    if ui_locale:
+        launch_args.append(f"--kuromium-ui-locale={ui_locale}")
+    for flag, val in (("office-fonts", office_fonts), ("windows-hello", windows_hello),
+                      ("webcam", webcam), ("bluetooth", bluetooth)):
+        if val is not None:
+            launch_args.append(f"--kuromium-{flag}={'on' if val else 'off'}")
+    if strip_automation_lifecycle:
+        launch_args.append("--kuromium-strip-automation-lifecycle")
     if args:
         launch_args.extend(args)
 
@@ -276,10 +323,55 @@ def build_launch_options(
         "headless": headless,
         "ignore_default_args": ignore_default_args,
         "args": launch_args,
+        "chromium_sandbox": use_sandbox,
     }
+    if font_dir:
+        _check_font_wrapper(opts["executable_path"])
+        opts["env"] = {**os.environ, "KUROMIUM_FONT_DIR": os.fspath(font_dir)}
     if proxy_dict:
         opts["proxy"] = proxy_dict
     return opts
+
+
+def _userns_sandbox_available() -> bool:
+    """True when Chromium's user-namespace sandbox can start on this host."""
+    try:
+        res = subprocess.run(["unshare", "--user", "--map-root-user", "true"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+_NO_VIEWPORT_KEYS = ("viewport", "no_viewport", "screen", "device_scale_factor", "is_mobile")
+
+
+def _default_real_window(browser: Any) -> Any:
+    """contexts/pages default to the real (persona-sized) window
+    instead of Playwright's fixed 1280x720 viewport emulation."""
+    for name in ("new_context", "new_page"):
+        orig = getattr(browser, name, None)
+        if orig is None:
+            continue
+
+        def make(orig_fn: Any) -> Any:
+            def wrapper(*args: Any, **kw: Any) -> Any:
+                if not any(k in kw for k in _NO_VIEWPORT_KEYS):
+                    kw["no_viewport"] = True
+                return orig_fn(*args, **kw)
+            return wrapper
+
+        try:
+            setattr(browser, name, make(orig))
+        except (AttributeError, TypeError):
+            pass
+    return browser
+
+
+def _pw_kw_with_real_window(pw_kw: dict[str, Any]) -> dict[str, Any]:
+    if not any(k in pw_kw for k in _NO_VIEWPORT_KEYS):
+        pw_kw = {**pw_kw, "no_viewport": True}
+    return pw_kw
 
 
 def _split_launch_kwargs(kwargs: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -313,7 +405,7 @@ def launch(playwright: Any, **kwargs: Any) -> Any:
     kuromium_kw, human_kw, pw_kw = _split_launch_kwargs(kwargs)
     opts = build_launch_options(**kuromium_kw)
     opts.update(pw_kw)
-    browser = playwright.chromium.launch(**opts)
+    browser = _default_real_window(playwright.chromium.launch(**opts))
     if human_kw.get("humanize"):
         patch_browser(
             browser,
@@ -328,7 +420,7 @@ async def launch_async(playwright: Any, **kwargs: Any) -> Any:
     kuromium_kw, human_kw, pw_kw = _split_launch_kwargs(kwargs)
     opts = build_launch_options(**kuromium_kw)
     opts.update(pw_kw)
-    browser = await playwright.chromium.launch(**opts)
+    browser = _default_real_window(await playwright.chromium.launch(**opts))
     if human_kw.get("humanize"):
         patch_browser_async(
             browser,
@@ -386,7 +478,7 @@ def launch_persistent_context(
     kuromium_kw["seed"] = _ensure_persistent_seed(user_data_dir, kuromium_kw.get("seed"))
     opts = build_launch_options(**kuromium_kw)
     seed_widevine_hint(user_data_dir, opts["executable_path"])
-    opts.update(pw_kw)
+    opts.update(_pw_kw_with_real_window(pw_kw))
     ctx = playwright.chromium.launch_persistent_context(str(user_data_dir), **opts)
     if human_kw.get("humanize"):
         patch_context(
@@ -407,7 +499,7 @@ async def launch_persistent_context_async(
     kuromium_kw["seed"] = _ensure_persistent_seed(user_data_dir, kuromium_kw.get("seed"))
     opts = build_launch_options(**kuromium_kw)
     seed_widevine_hint(user_data_dir, opts["executable_path"])
-    opts.update(pw_kw)
+    opts.update(_pw_kw_with_real_window(pw_kw))
     ctx = await playwright.chromium.launch_persistent_context(str(user_data_dir), **opts)
     if human_kw.get("humanize"):
         patch_context_async(

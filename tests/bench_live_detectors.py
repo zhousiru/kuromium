@@ -88,7 +88,10 @@ def probe_browserscan(page: Any) -> dict[str, Any]:
           const key = lines.slice(0, 120).filter(l =>
             /%|mismatch|tamper|exception|authenticity|bot detection|^-/i.test(l)
           );
-          return { title: document.title, url: location.href, keyLines: key.slice(0, 25) };
+          // Each deduction is shown as "-N%" followed by its reason.
+          const deductions = [];
+          lines.forEach((l, i) => { if (/^-\\d+%$/.test(l)) deductions.push(l + ' ' + (lines[i + 1] || '') + ' ' + (lines[i - 1] || '')); });
+          return { title: document.title, url: location.href, keyLines: key.slice(0, 25), deductions };
         }"""
     )
 
@@ -152,7 +155,6 @@ def main() -> int:
                 noise_mode=args.noise_mode,
                 gpu_mode=args.gpu_mode,
                 headless=args.headless,
-                viewport={"width": 1920, "height": 1080},
             )
             page = context.pages[0] if context.pages else context.new_page()
 

@@ -5,6 +5,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "components/kuromium/kuromium_export.h"
 #include "components/kuromium/persona.h"
@@ -19,6 +20,9 @@ KUROMIUM_EXPORT bool IsFontFamilyAllowed(std::string_view family,
 // Maps Windows/macOS local() font unique names (e.g. "Arial", "Segoe UI",
 // "Calibri") to bundled metric-compatible font fullnames on Linux hosts.
 // Returns empty string if no mapping applies.
+KUROMIUM_EXPORT std::vector<std::string> MapLocalFontUniqueNameCandidates(
+    std::string_view unique_name,
+    const KuromiumPersona& persona);
 KUROMIUM_EXPORT std::string MapLocalFontUniqueName(
     std::string_view unique_name,
     const KuromiumPersona& persona);

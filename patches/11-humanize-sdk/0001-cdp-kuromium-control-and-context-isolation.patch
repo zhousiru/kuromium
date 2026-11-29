@@ -1,16 +1,18 @@
-From 16ca76026373eaaea27c410ea4f2bde3f7858306 Mon Sep 17 00:00:00 2001
+From 1fdf8b535a6dc674baa33b55c84d6c9f72c7a50c Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:10:06 +0800
 Subject: [PATCH] Add Kuromium.* CDP control domain (getPersona, setPersona,
- onRestore, human*) with per-BrowserContext isolation
+ human*) with per-BrowserContext isolation and a sticky first-navigation flag
 
 ---
- content/browser/BUILD.gn                     |  1 +
- content/browser/devtools/devtools_session.cc | 21 ++++++++++++++++++++
- 2 files changed, 22 insertions(+)
+ content/browser/BUILD.gn                      |  1 +
+ content/browser/browser_context.cc            |  2 ++
+ content/browser/devtools/devtools_session.cc  | 22 +++++++++++++++++++
+ .../browser/web_contents/web_contents_impl.cc |  3 +++
+ 4 files changed, 28 insertions(+)
 
 diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
-index 5beda3489b..7378b197a2 100644
+index 5beda3489b..171b3f9b46 100644
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
 @@ -205,6 +205,7 @@ source_set("browser") {
@@ -21,8 +23,28 @@ index 5beda3489b..7378b197a2 100644
      "//components/variations",
      "//components/variations/net",
      "//components/version_info",
+diff --git a/content/browser/browser_context.cc b/content/browser/browser_context.cc
+index 13e83a92e2..0b40fe80ee 100644
+--- a/content/browser/browser_context.cc
++++ b/content/browser/browser_context.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/public/browser/browser_context.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -106,6 +107,7 @@ BrowserContext::~BrowserContext() {
+   TRACE_EVENT_END("shutdown", perfetto::Track::FromPointer(this),
+                   ChromeTrackEvent::kChromeBrowserContext, *this);
+ 
++  kuromium::RemoveContextPersona(this);
+   impl_.reset();
+ }
+ 
 diff --git a/content/browser/devtools/devtools_session.cc b/content/browser/devtools/devtools_session.cc
-index 81b08ffd02..3b9841ab19 100644
+index 81b08ffd02..e9b31a6fc6 100644
 --- a/content/browser/devtools/devtools_session.cc
 +++ b/content/browser/devtools/devtools_session.cc
 @@ -3,6 +3,7 @@
@@ -33,7 +55,7 @@ index 81b08ffd02..3b9841ab19 100644
  
  #include <utility>
  #include <vector>
-@@ -379,6 +380,26 @@ void DevToolsSession::DispatchProtocolMessage(
+@@ -379,6 +380,27 @@ void DevToolsSession::DispatchProtocolMessage(
  void DevToolsSession::DispatchProtocolMessageInternal(
      crdtp::Dispatchable dispatchable,
      base::span<const uint8_t> message) {
@@ -44,8 +66,9 @@ index 81b08ffd02..3b9841ab19 100644
 +    if (method_sv.rfind("Kuromium.", 0) == 0) {
 +      std::string json_in;
 +      if (crdtp::json::ConvertCBORToJSON(crdtp::SpanFrom(message), &json_in).ok()) {
-+        const void* ctx_key =
++        content::BrowserContext* ctx =
 +            agent_host_ ? agent_host_->GetBrowserContext() : nullptr;
++        const void* ctx_key = ctx;
 +        std::string json_resp;
 +        if (kuromium::MaybeHandleCdpJsonCommand(json_in, ctx_key, &json_resp)) {
 +          std::vector<uint8_t> cbor_resp;
@@ -60,6 +83,27 @@ index 81b08ffd02..3b9841ab19 100644
    if ((browser_only_ || runtime_resume_) &&
        crdtp::SpanEquals(crdtp::SpanFrom(kResumeMethod),
                          dispatchable.Method())) {
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index a2638c29d4..5235872bf6 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/web_contents/web_contents_impl.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+ 
+@@ -8618,6 +8619,8 @@ void WebContentsImpl::DidNavigateMainFramePostCommit(
+     const LoadCommittedDetails& details) {
+   // The render_frame_host is always a main frame.
+   DCHECK(render_frame_host->is_main_frame());
++  kuromium::OnMainFrameCommit(GetBrowserContext(),
++                              render_frame_host->GetLastCommittedURL().scheme());
+   OPTIONAL_TRACE_EVENT1("content,navigation",
+                         "WebContentsImpl::DidNavigateMainFramePostCommit",
+                         "render_frame_host", render_frame_host);
 -- 
 2.55.0
 

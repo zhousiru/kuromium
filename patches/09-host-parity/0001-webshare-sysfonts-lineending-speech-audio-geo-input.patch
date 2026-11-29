@@ -1,4 +1,4 @@
-From a556f9c6285db7f1d84ba771793aa60fb67d8c72 Mon Sep 17 00:00:00 2001
+From f31bab8e261a9b7aa5f7c4af1fff7e31a4089028 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:54:44 +0800
 Subject: [PATCH] Add host-parity wave 2: WebShare, CSS2/system-ui fonts, Blob
@@ -6,22 +6,22 @@ Subject: [PATCH] Add host-parity wave 2: WebShare, CSS2/system-ui fonts, Blob
  parity, Windows 15.625ms input ticks
 
 ---
- .../devtools/protocol/input_handler.cc        | 21 +++++++--
+ .../devtools/protocol/input_handler.cc        | 21 ++++++--
  content/child/BUILD.gn                        |  1 +
- content/child/runtime_features.cc             |  9 ++++
- .../blink/renderer/core/frame/screen.cc       | 17 ++++---
- .../renderer/core/geolocation/geolocation.cc  | 37 ++++++++++++++-
- .../layout_theme_font_provider_default.cc     | 47 +++++++++++++++++++
- .../modules/mediastream/media_devices.cc      | 31 ++++++++++--
- .../modules/speech/speech_synthesis.cc        | 31 ++++++++++++
- .../modules/webaudio/audio_context.cc         | 14 +++++-
+ content/child/runtime_features.cc             | 14 +++++
+ .../blink/renderer/core/frame/screen.cc       | 17 +++---
+ .../renderer/core/geolocation/geolocation.cc  | 37 ++++++++++++-
+ .../layout_theme_font_provider_default.cc     | 53 +++++++++++++++++++
+ .../modules/mediastream/media_devices.cc      | 37 +++++++++++--
+ .../modules/speech/speech_synthesis.cc        | 31 +++++++++++
+ .../modules/webaudio/audio_context.cc         | 27 +++++++++-
  .../webaudio/audio_destination_node.cc        | 10 +++-
- .../blink/renderer/platform/blob/blob_data.cc | 32 ++++++++++++-
- .../platform/fonts/linux/font_cache_linux.cc  | 14 ++++++
- 12 files changed, 244 insertions(+), 20 deletions(-)
+ .../blink/renderer/platform/blob/blob_data.cc | 32 ++++++++++-
+ .../platform/fonts/linux/font_cache_linux.cc  | 40 ++++++++++++++
+ 12 files changed, 298 insertions(+), 22 deletions(-)
 
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index b2e8d01379..8137511af0 100644
+index b2e8d01379..b732f1822a 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
 @@ -3,6 +3,7 @@
@@ -61,7 +61,7 @@ index b2e8d01379..8137511af0 100644
  
  bool SetKeyboardEventText(
 diff --git a/content/child/BUILD.gn b/content/child/BUILD.gn
-index 3bd2725762..5ead95aa20 100644
+index 3bd2725762..552f5f324f 100644
 --- a/content/child/BUILD.gn
 +++ b/content/child/BUILD.gn
 @@ -75,6 +75,7 @@ target(link_target_type, "child") {
@@ -73,7 +73,7 @@ index 3bd2725762..5ead95aa20 100644
      "//components/metrics",
      "//components/performance_manager/public/mojom",
 diff --git a/content/child/runtime_features.cc b/content/child/runtime_features.cc
-index 6a3c4650a0..8c77b1083e 100644
+index 6a3c4650a0..ef5055a5cc 100644
 --- a/content/child/runtime_features.cc
 +++ b/content/child/runtime_features.cc
 @@ -3,6 +3,7 @@
@@ -84,7 +84,7 @@ index 6a3c4650a0..8c77b1083e 100644
  
  #include <string>
  #include <vector>
-@@ -605,6 +606,14 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
+@@ -605,6 +606,19 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
      WebRuntimeFeatures::EnableXSLT(value == "true");
    }
  
@@ -94,13 +94,18 @@ index 6a3c4650a0..8c77b1083e 100644
 +        (kpersona.OsFamily() == "Windows" || kpersona.OsFamily() == "macOS")) {
 +      WebRuntimeFeatures::EnableFeatureFromString("WebShare", true);
 +    }
++    // WebBluetooth is `stable` on Windows (runtime_enabled_
++    // features.json5) but `experimental` in this Linux build.
++    if (kpersona.IsWindows()) {
++      WebRuntimeFeatures::EnableFeatureFromString("WebBluetooth", true);
++    }
 +  }
 +
    ResolveInvalidConfigurations();
  }
  
 diff --git a/third_party/blink/renderer/core/frame/screen.cc b/third_party/blink/renderer/core/frame/screen.cc
-index b788603fb2..6ead2b08b3 100644
+index 613f949d76..97986f42c4 100644
 --- a/third_party/blink/renderer/core/frame/screen.cc
 +++ b/third_party/blink/renderer/core/frame/screen.cc
 @@ -111,13 +111,15 @@ unsigned Screen::colorDepth() const {
@@ -146,7 +151,7 @@ index b788603fb2..6ead2b08b3 100644
      return gfx::ScaleToRoundedRect(rect, screen_info.device_scale_factor);
    if (frame->GetDocument() && frame->GetDocument()->TextScaleMetaTagPresent()) {
 diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
-index 73e27320ca..c4ec5305da 100644
+index 73e27320ca..bd6e781daa 100644
 --- a/third_party/blink/renderer/core/geolocation/geolocation.cc
 +++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
 @@ -26,6 +26,7 @@
@@ -208,18 +213,19 @@ index 73e27320ca..c4ec5305da 100644
        return;
      }
 diff --git a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
-index 383ae4ec2d..6e9e940947 100644
+index 383ae4ec2d..2e7a8c70b9 100644
 --- a/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
 +++ b/third_party/blink/renderer/core/layout/layout_theme_font_provider_default.cc
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,8 @@
   */
  
  #include "third_party/blink/renderer/core/layout/layout_theme_font_provider.h"
 +#include "components/kuromium/shared_state.h"
++#include "components/kuromium/windows_catalog.h"
  
  #include "third_party/blink/renderer/core/css_value_keywords.h"
  #include "third_party/blink/renderer/platform/fonts/font_cache.h"
-@@ -36,12 +37,58 @@ namespace blink {
+@@ -36,12 +38,63 @@ namespace blink {
  // static
  const AtomicString& LayoutThemeFontProvider::SystemFontFamily(
      CSSValueID system_font_id) {
@@ -230,9 +236,14 @@ index 383ae4ec2d..6e9e940947 100644
 +        case CSSValueID::kSmallCaption:
 +        case CSSValueID::kMenu:
 +        case CSSValueID::kStatusBar: {
-+          DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kSegoeUi,
-+                                          ("Segoe UI"));
-+          return kSegoeUi;
++          // system-ui follows the OS display language (Segoe UI,
++          // Microsoft YaHei UI, Yu Gothic UI, ...). AtomicStrings are per thread.
++          thread_local const AtomicString* win_ui = nullptr;
++          const std::string want = kuromium::WindowsSystemUiFont(kpersona);
++          if (!win_ui || win_ui->Utf8() != want) {
++            win_ui = new AtomicString(String::FromUtf8(want));
++          }
++          return *win_ui;
 +        }
 +        default:
 +          return DefaultGUIFont();
@@ -279,10 +290,10 @@ index 383ae4ec2d..6e9e940947 100644
      case CSSValueID::kWebkitMiniControl:
      case CSSValueID::kWebkitSmallControl:
 diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
-index d5752a73a2..5c4fb63522 100644
+index 02e446882b..82c8f7df87 100644
 --- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
 +++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
-@@ -1498,14 +1498,39 @@ void MediaDevices::DevicesEnumerated(
+@@ -1498,14 +1498,41 @@ void MediaDevices::DevicesEnumerated(
  
    const auto kpersona = kuromium::GetPersona();
    if (kpersona.enabled && media_devices.empty()) {
@@ -315,10 +326,14 @@ index d5752a73a2..5c4fb63522 100644
 -        String(""), String(""), String(""),
 +        mic_id, mic_label, grp_audio,
          mojom::blink::MediaDeviceType::kMediaAudioInput));
-     media_devices.push_back(MakeGarbageCollected<InputDeviceInfo>(
+-    media_devices.push_back(MakeGarbageCollected<InputDeviceInfo>(
 -        String(""), String(""), String(""),
-+        cam_id, cam_label, grp_cam,
-         mojom::blink::MediaDeviceType::kMediaVideoInput));
+-        mojom::blink::MediaDeviceType::kMediaVideoInput));
++    if (kpersona.has_webcam) {  // device_class-derived root.
++      media_devices.push_back(MakeGarbageCollected<InputDeviceInfo>(
++          cam_id, cam_label, grp_cam,
++          mojom::blink::MediaDeviceType::kMediaVideoInput));
++    }
      media_devices.push_back(MakeGarbageCollected<MediaDeviceInfo>(
 -        String(""), String(""), String(""),
 +        spk_id, spk_label, grp_audio,
@@ -326,7 +341,7 @@ index d5752a73a2..5c4fb63522 100644
    }
    ReportCompletedEnumerateDevices(result_contains_nonempty_input_device_ids);
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index bde4ccfde7..7bda63092a 100644
+index d7eaa5d0a8..722a5b9f9b 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -45,7 +45,11 @@
@@ -376,7 +391,7 @@ index bde4ccfde7..7bda63092a 100644
      utterance->Start(this);
  }
 diff --git a/third_party/blink/renderer/modules/webaudio/audio_context.cc b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-index 1b7598ba43..2c7971688b 100644
+index 1b7598ba43..cd3c8413d1 100644
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
 @@ -3,6 +3,7 @@
@@ -387,11 +402,30 @@ index 1b7598ba43..2c7971688b 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -1307,6 +1308,11 @@ double AudioContext::baseLatency() const {
+@@ -460,6 +461,13 @@ AudioContext* AudioContext::Create(ExecutionContext* context,
+   std::optional<float> sample_rate;
+   if (context_options->hasSampleRate()) {
+     sample_rate = context_options->sampleRate();
++  } else {
++    // the persona's output device rate is the default context
++    // rate (the container has no real device; Chromium resamples).
++    const auto kpersona = kuromium::GetPersona();
++    if (kpersona.enabled && kpersona.audio_sample_rate > 0) {
++      sample_rate = static_cast<float>(kpersona.audio_sample_rate);
++    }
+   }
+ 
+   std::optional<uint32_t> render_quantum_frames = 128;
+@@ -1307,6 +1315,16 @@ double AudioContext::baseLatency() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
    DCHECK(destinationNode());
  
 +  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.IsWindows()) {
++    // WASAPI shared mode: 10 ms periods for interactive/balanced and 20 ms
++    // for "playback" (real Chrome 158 on Windows: 0.01 / 0.01 / 0.02).
++    return base_latency_ > 0.015 ? 0.02 : 0.01;
++  }
 +  if (kpersona.enabled && base_latency_ <= 0.0 &&
 +      kpersona.audio_sample_rate > 0) {
 +    return 256.0 / static_cast<double>(kpersona.audio_sample_rate);
@@ -399,7 +433,7 @@ index 1b7598ba43..2c7971688b 100644
    return base_latency_;
  }
  
-@@ -1317,7 +1323,13 @@ double AudioContext::outputLatency() const {
+@@ -1317,7 +1335,14 @@ double AudioContext::outputLatency() const {
    DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
  
    double factor = GetOutputLatencyQuantizingFactor();
@@ -407,7 +441,8 @@ index 1b7598ba43..2c7971688b 100644
 +  double stock =
 +      std::round(output_position_.hardware_output_latency / factor) * factor;
 +  const auto kpersona = kuromium::GetPersona();
-+  if (kpersona.enabled && stock <= 0.0 && kpersona.audio_output_latency > 0.0) {
++  if (kpersona.enabled && kpersona.audio_output_latency > 0.0 &&
++      (stock <= 0.0 || kpersona.IsWindows())) {
 +    return std::round(kpersona.audio_output_latency / factor) * factor;
 +  }
 +  return stock;
@@ -415,7 +450,7 @@ index 1b7598ba43..2c7971688b 100644
  
  AudioPlaybackStats* AudioContext::playbackStats() {
 diff --git a/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc b/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
-index 1d2302a9c4..67bf477287 100644
+index 1d2302a9c4..716d4565b0 100644
 --- a/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_destination_node.cc
 @@ -24,6 +24,8 @@
@@ -443,7 +478,7 @@ index 1d2302a9c4..67bf477287 100644
  
  void AudioDestinationNode::ReportDidCreate() {
 diff --git a/third_party/blink/renderer/platform/blob/blob_data.cc b/third_party/blink/renderer/platform/blob/blob_data.cc
-index d645dacdee..928e38c038 100644
+index d645dacdee..7e2cc30363 100644
 --- a/third_party/blink/renderer/platform/blob/blob_data.cc
 +++ b/third_party/blink/renderer/platform/blob/blob_data.cc
 @@ -29,6 +29,7 @@
@@ -499,27 +534,42 @@ index d645dacdee..928e38c038 100644
      }
    } else {
 diff --git a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
-index f95d267dfd..78143cd59f 100644
+index f95d267dfd..7f9bd5e41f 100644
 --- a/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
 +++ b/third_party/blink/renderer/platform/fonts/linux/font_cache_linux.cc
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,8 @@
   */
  
  #include "third_party/blink/renderer/platform/fonts/font_cache.h"
 +#include "components/kuromium/shared_state.h"
++#include "components/kuromium/windows_catalog.h"
  
  #include "build/build_config.h"
  #include "third_party/blink/public/platform/linux/web_sandbox_support.h"
-@@ -43,6 +44,19 @@ static AtomicString& MutableSystemFontFamily() {
+@@ -30,6 +32,8 @@
+ #include "third_party/blink/renderer/platform/fonts/font_fallback_priority.h"
+ #include "third_party/blink/renderer/platform/fonts/font_platform_data.h"
+ #include "third_party/blink/renderer/platform/fonts/simple_font_data.h"
++#include "third_party/blink/renderer/platform/fonts/win/font_fallback_win.h"
++#include "skia/ext/font_utils.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/text/character.h"
+ #include "ui/gfx/font_fallback_linux.h"
+@@ -43,6 +47,24 @@ static AtomicString& MutableSystemFontFamily() {
  
  // static
  const AtomicString& FontCache::SystemFontFamily() {
 +  const auto kpersona = kuromium::GetPersona();
 +  if (kpersona.enabled) {
 +    if (kpersona.OsFamily() == "Windows") {
-+      DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kWinSystemUi,
-+                                      ("Segoe UI"));
-+      return kWinSystemUi;
++      // system-ui follows the OS display language (Segoe UI,
++      // Microsoft YaHei UI, Yu Gothic UI, ...). AtomicStrings are per thread.
++      thread_local const AtomicString* win_ui = nullptr;
++      const std::string want = kuromium::WindowsSystemUiFont(kpersona);
++      if (!win_ui || win_ui->Utf8() != want) {
++        win_ui = new AtomicString(String::FromUtf8(want));
++      }
++      return *win_ui;
 +    }
 +    if (kpersona.OsFamily() == "macOS") {
 +      DEFINE_THREAD_SAFE_STATIC_LOCAL(const AtomicString, kMacSystemUi,
@@ -530,6 +580,31 @@ index f95d267dfd..78143cd59f 100644
    return MutableSystemFontFamily();
  }
  
+@@ -105,6 +127,24 @@ const SimpleFontData* FontCache::PlatformFallbackFontForCharacter(
+     }
+   }
+ 
++  // Windows personas use Windows' own fallback choices
++  // (font_fallback_win.cc: Segoe UI Emoji for emoji, Yu Gothic / Malgun Gothic
++  // / Microsoft YaHei for CJK, ...) instead of fontconfig's Linux preferences.
++  if (kuromium::GetPersona().IsWindows()) {
++    UScriptCode script = USCRIPT_INVALID_CODE;
++    const AtomicString& win_family = GetFallbackFamily(
++        c, font_description.GenericFamily(), font_description.Locale(),
++        fallback_priority, *skia::DefaultFontMgr(), script);
++    if (!win_family.empty()) {
++      if (const SimpleFontData* data =
++              GetFontData(font_description, win_family)) {
++        if (data->GlyphForCharacter(c)) {
++          return data;
++        }
++      }
++    }
++  }
++
+   gfx::FallbackFontData fallback_font;
+   if (!FontCache::GetFontForCharacter(
+           c,
 -- 
 2.55.0
 

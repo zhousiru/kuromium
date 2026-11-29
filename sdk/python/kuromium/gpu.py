@@ -1,6 +1,6 @@
 """Hardware GPU discovery (by stable PCI BusID) and kernel rendering verification.
 
-Follows RFC-0001 Wave 6 / Camoufox tribal-rules principles:
+Follows Camoufox tribal-rules principles:
   - Identify GPUs by stable PCI BusID, never volatile /dev/dri/renderD* numbers.
   - Verify real hardware rendering from Linux kernel state (/proc/<pid>/fd for
     /dev/nvidia* or /proc/<pid>/fdinfo/* drm-engine-gfx/render), never trusting

@@ -61,6 +61,7 @@ def docker_run(
     shm_size: str = "2g",
     proxy: str | None = None,
     extra_env: dict[str, str] | None = None,
+    extra_mounts: list[str] | None = None,
 ) -> None:
     paths = workspace_paths(workspace)
     ensure_workspace_dirs(paths)
@@ -97,6 +98,7 @@ def docker_run(
         "-v", f"{paths['tmp']}:/work/tmp",
         "-v", f"{paths['home']}:/home/builder",
         "-v", f"{paths['dist']}:/work/dist",
+        *[a for m in (extra_mounts or []) for a in ("-v", m)],
         *env_flags,
         image,
         "bash", "-euo", "pipefail", "-c", script,
@@ -221,7 +223,7 @@ def cmd_patch(args: argparse.Namespace) -> None:
         )
         script = f"""
 set -euo pipefail
-rsync -a --checksum /repo/src_overlay/ /work/chromium/src/
+rsync -rlp --checksum /repo/src_overlay/ /work/chromium/src/
 cd /work/chromium/src
 git reset --hard "refs/tags/{ver}"
 git clean -fd components/kuromium
@@ -270,7 +272,7 @@ echo "=== All {len(patches)} patches apply cleanly ==="
 
         script = f"""
 set -euo pipefail
-rsync -a --checksum /repo/src_overlay/ /work/chromium/src/
+rsync -rlp --checksum /repo/src_overlay/ /work/chromium/src/
 cd /work/chromium/src
 git am --abort 2>/dev/null || true
 rm -rf .git/rebase-apply
@@ -283,7 +285,7 @@ git config user.email "builder@kuromium.local"
 {sub_prep_str}
 
 echo "=== Syncing src_overlay/ into src/ ==="
-rsync -a /repo/src_overlay/ /work/chromium/src/
+rsync -rlp --checksum /repo/src_overlay/ /work/chromium/src/
 
 {apply_str}
 echo "=== Applied {len(patches)} patches on branch kuromium-dev ({ver}) ==="
@@ -316,7 +318,7 @@ fi
 
     script = f"""
 set -euo pipefail
-rsync -a --checksum /repo/src_overlay/ /work/chromium/src/
+rsync -rlp --checksum /repo/src_overlay/ /work/chromium/src/
 cd /work/chromium/src
 mkdir -p {shlex.quote(out_dir)}
 cat > {shlex.quote(out_dir)}/args.gn <<'EOF'
@@ -338,8 +340,58 @@ sccache --show-stats || true
     docker_run(script, workspace=args.workspace, image=args.image, memory=args.memory, proxy=args.proxy)
 
 
+STABLE_MIN_FRACTION = 0.10
+VERSIONHISTORY_URL = (
+    "https://versionhistory.googleapis.com/v1/chrome/platforms/win64/channels/stable/"
+    "versions/all/releases?filter=endtime=none"
+)
+
+
+def check_stable_channel(ver: str, *, offline: bool, allow_stale: bool) -> None:
+    """Release gate: CHROMIUM_VERSION must be a milestone Windows stable serves broadly.
+
+    Uses the newest fraction group of the versionhistory API. A milestone below
+    STABLE_MIN_FRACTION (e.g. a 0.5% early-stable rollout) or not served at all would
+    make Kuromium a beta or stale Chrome. A version that is not itself served inside
+    the milestone only warns.
+    """
+    if offline:
+        print("pack: stable-channel check skipped (--offline)")
+        return
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(VERSIONHISTORY_URL, timeout=20) as resp:
+            releases = json.load(resp).get("releases", [])
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"pack: cannot reach the Chrome versionhistory API ({e}); "
+                         "rerun with --offline to skip the stable-channel check") from e
+    if not releases:
+        raise SystemExit("pack: versionhistory API returned no Windows stable release")
+    group = max(int(r.get("fractionGroup", 0)) for r in releases)
+    share: dict[str, float] = {}
+    for r in releases:
+        if int(r.get("fractionGroup", 0)) == group and r.get("version"):
+            share[r["version"]] = share.get(r["version"], 0.0) + float(r.get("fraction", 0.0))
+    major = ver.split(".")[0]
+    milestone_share = sum(f for v, f in share.items() if v.split(".")[0] == major)
+    summary = ", ".join(f"{v} {f:.1%}" for v, f in sorted(share.items()) if f > 0)
+    if milestone_share < STABLE_MIN_FRACTION:
+        msg = (f"pack: M{major} is {milestone_share:.1%} of Windows stable "
+               f"(< {STABLE_MIN_FRACTION:.0%}; serving {summary})")
+        if allow_stale:
+            print(msg + " -- continuing (--allow-stale-version)")
+            return
+        raise SystemExit(msg + "; use --allow-stale-version for rebuilds of an old release")
+    if share.get(ver, 0.0) <= 0:
+        print(f"pack: warning: {ver} itself is not served on Windows stable ({summary})")
+    print(f"pack: stable-channel check OK (M{major} = {milestone_share:.1%} of Windows stable)")
+
+
 def cmd_pack(args: argparse.Namespace) -> None:
     ver = chromium_version()
+    check_stable_channel(ver, offline=args.offline, allow_stale=args.allow_stale_version)
     profile = args.profile
     out_dir = f"/work/chromium/src/{out_dir_name(profile)}"
     archive_name = f"kuromium-{ver}-{profile}-linux-x64.tar.zst"
@@ -399,6 +451,22 @@ for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crose
     find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' \\) -exec cp -a --update=none {{}} "$STAGE/fonts/" \\;
   fi
 done
+# Compat mode: Windows has no flag emoji (regional indicators render as letters).
+/opt/verify-venv/bin/python /repo/scripts/strip_flag_emoji.py "$STAGE/fonts/NotoColorEmoji.ttf" "$STAGE/fonts/.emoji.tmp" \\
+  && mv "$STAGE/fonts/.emoji.tmp" "$STAGE/fonts/NotoColorEmoji.ttf"
+
+# Font guard: real Windows fonts are private and must never ship.
+python3 - "$STAGE/fonts" <<'PYEOF'
+import subprocess, sys
+out = subprocess.run(["fc-scan", "--format", "%{{foundry}}|%{{family[0]}}|%{{file}}\\n", sys.argv[1]],
+                     capture_output=True, text=True).stdout
+bad = [l for l in out.splitlines() if l.split("|")[0].strip().upper() in ("MS", "MICROSOFT")
+       or l.split("|")[1] in ("Segoe UI", "Calibri", "Cambria", "Consolas", "Arial", "Times New Roman",
+                                "Microsoft YaHei", "SimSun", "Yu Gothic", "Malgun Gothic", "Segoe UI Emoji")]
+if bad:
+    sys.exit("pack: Microsoft font files must not be packaged:\\n" + "\\n".join(bad))
+print("pack: font guard OK (%d faces, no Microsoft fonts)" % len(out.splitlines()))
+PYEOF
 
 if [ "{profile}" = "release" ]; then
   strip --strip-unneeded "$STAGE/chrome" 2>/dev/null || true
@@ -444,15 +512,27 @@ for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crose
     find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' \\) -exec cp -a --update=none {{}} {shlex.quote(out_dir)}/fonts/ \\;
   fi
 done
+/opt/verify-venv/bin/python /repo/scripts/strip_flag_emoji.py {shlex.quote(out_dir)}/fonts/NotoColorEmoji.ttf {shlex.quote(out_dir)}/fonts/.emoji.tmp \\
+  && mv {shlex.quote(out_dir)}/fonts/.emoji.tmp {shlex.quote(out_dir)}/fonts/NotoColorEmoji.ttf
 """
 
     extra_flags = " --include-live-tls" if getattr(args, "include_live_tls", False) else ""
+    mounts: list[str] = []
+    env: dict[str, str] = {}
+    if getattr(args, "include_widevine", False):
+        cdm = Path(args.widevine_cdm or args.workspace / "widevine" / "WidevineCdm").expanduser()
+        if not (cdm / "manifest.json").is_file():
+            raise SystemExit(f"--include-widevine needs a Widevine CDM directory (manifest.json) at {cdm}; "
+                             "pass --widevine-cdm (the CDM is user-provided and never packaged)")
+        mounts.append(f"{cdm.resolve()}:/work/widevine:ro")
+        env["KUROMIUM_WIDEVINE_CDM"] = "/work/widevine"
+        extra_flags += " --include-widevine"
     script = f"""
 set -euo pipefail
 {prep}
 PYTHONPATH=/repo/sdk/python /opt/verify-venv/bin/python /repo/tests/run_all.py --binary {shlex.quote(binary_expr)}{extra_flags}
 """
-    docker_run(script, workspace=args.workspace, image=args.image, memory="8g")
+    docker_run(script, workspace=args.workspace, image=args.image, memory="8g", extra_env=env, extra_mounts=mounts)
 
 
 def _remote_path_expr(remote_repo: str) -> str:
@@ -545,12 +625,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_pack = sub.add_parser("pack", help="Package minimal standalone .tar.zst distribution")
     p_pack.add_argument("--profile", choices=["dev", "release"], default="release")
+    p_pack.add_argument("--offline", action="store_true", help="Skip the online Windows stable-channel check")
+    p_pack.add_argument("--allow-stale-version", action="store_true",
+                        help="Pack even if CHROMIUM_VERSION's milestone is not on Windows stable")
     p_pack.set_defaults(func=cmd_pack)
 
     p_verify = sub.add_parser("verify", help="Run Kuromium verification suites against built binary")
     p_verify.add_argument("--profile", choices=["dev", "release"], default="dev")
     p_verify.add_argument("--binary", default=None, help="Explicit path to chrome/kuromium binary inside container")
     p_verify.add_argument("--include-live-tls", action="store_true", help="Also run live TLS JA4 / HTTP/2 parity check")
+    p_verify.add_argument("--include-widevine", action="store_true",
+                          help="Also run the Widevine end-to-end check with a user-provided CDM")
+    p_verify.add_argument("--widevine-cdm", default=None,
+                          help="Host path of the WidevineCdm directory (default: <workspace>/widevine/WidevineCdm)")
     p_verify.set_defaults(func=cmd_verify)
 
     p_remote = sub.add_parser("remote", help="Sync meta-repo to a remote SSH build host and execute a subcommand there")

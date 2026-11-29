@@ -1,4 +1,4 @@
-"""Humanization configuration calibrated to real desktop human recordings (RFC-0001)."""
+"""Humanization configuration calibrated to real desktop human recordings."""
 
 from __future__ import annotations
 

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Kuromium runtime launcher wrapper.
-# Filters automation-leaking flags (e.g. from Playwright defaults) and binds bundled SwiftShader ICD.
+# Filters automation-leaking flags (e.g. from Playwright defaults), binds the
+# bundled SwiftShader ICD and selects the font mode:
+#   real   - KUROMIUM_FONT_DIR points at real Windows fonts; no aliases.
+#   compat - bundled open-source fonts with the generated alias table.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -9,14 +12,24 @@ if [ -f "$HERE/vk_swiftshader_icd.json" ]; then
   export VK_ICD_FILENAMES="$HERE/vk_swiftshader_icd.json"
 fi
 
-if [ -f "$HERE/fonts/fonts.conf.template" ]; then
-  CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/kuromium"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/kuromium"
+if [ -n "${KUROMIUM_FONT_DIR:-}" ] && [ -d "${KUROMIUM_FONT_DIR}" ] && \
+   [ -f "$HERE/fonts/fonts-real.conf.template" ]; then
+  mkdir -p "$CACHE/fc-real"
+  CONF="$CACHE/fonts-real.conf"
+  sed -e "s|@REALFONTDIR@|${KUROMIUM_FONT_DIR}|g" -e "s|@CACHEDIR@|$CACHE/fc-real|g" \
+    "$HERE/fonts/fonts-real.conf.template" > "$CONF"
+  export FONTCONFIG_FILE="$CONF"
+  export KUROMIUM_FONT_MODE=real
+elif [ -f "$HERE/fonts/fonts.conf.template" ]; then
   mkdir -p "$CACHE/fc"
   CONF="$CACHE/fonts.conf"
   sed -e "s|@FONTDIR@|$HERE/fonts|g" -e "s|@CACHEDIR@|$CACHE/fc|g" \
     "$HERE/fonts/fonts.conf.template" > "$CONF"
   export FONTCONFIG_FILE="$CONF"
+  export KUROMIUM_FONT_MODE=compat
 fi
+echo "kuromium: font mode ${KUROMIUM_FONT_MODE:-system}" >&2
 
 ARGS=()
 for arg in "$@"; do

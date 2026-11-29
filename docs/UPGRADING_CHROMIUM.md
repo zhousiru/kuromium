@@ -69,12 +69,35 @@ Compare `<old_tag>..<new_tag>` in `$KUROMIUM_WORKSPACE/chromium/src`:
 
 Record the audit outcome (`No Patch Needed` / `Adjusted` / `Watchlist`) in [`docs/UPGRADE_LOG.md`](UPGRADE_LOG.md) and summarize user-visible changes in [`CHANGELOG.md`](../CHANGELOG.md).
 
-## 6. Refresh the Embedded BrowserForge Corpus (Optional)
+## 6. Refresh the Generated Catalogs
+
+The device catalog is the only source of sampled hardware (C++ `SamplePersona()`), and the
+font table is the only source of compat-mode font aliases (fontconfig + `FontFace local()`).
+Regenerate both when BrowserForge or Dawn's GPU table changes, and commit the outputs:
 
 ```bash
-uv run --with browserforge python3 scripts/gen_browserforge_corpus.py \
-  --out src_overlay/components/kuromium/device_corpus.inc
+# BrowserForge joint distribution + Dawn gpu_info.json architectures
+uv run --with browserforge python3 scripts/gen_catalog.py \
+  --gpu-info "$HOME/build/kuromium/chromium/src/third_party/dawn/src/dawn/gpu_info.json"
+# fonts.conf.template, fonts-real.conf.template, font_compat_table.inc
+python3 scripts/gen_fonts.py
 ```
+
+Also refresh the Finch rollouts in `windows_catalog.cc` (`WindowsStableDisabledFeatures()`) when
+the milestone changes: take `VariationsSeedV2` (or `VariationsSafeSeedV2`) from a real Windows
+stable profile that exited cleanly and run
+
+```bash
+python3 scripts/finch_seed_rollouts.py VariationsSeedV2 --chromium-src "$HOME/build/kuromium/chromium/src"
+```
+
+Pin only studies served to 100% of Windows stable that turn a web-observable (Blink) feature
+away from its upstream default; never pin partial experiments or internals. Likewise check the
+per-platform WebAuthn entries (`AuthenticatorCommonImpl::GetClientCapabilities`) and the
+Windows voice timeline against the new milestone.
+
+GN out dirs are per milestone (`out/<profile>-m<major>`), so `main` (stable) and `beta`
+keep separate incremental builds in one workspace.
 
 ## 7. Build, Verify & Release Gate
 

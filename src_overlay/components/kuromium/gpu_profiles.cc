@@ -4,197 +4,148 @@
 
 #include <array>
 
+#include "base/no_destructor.h"
+
 namespace kuromium {
 
 namespace {
 
-constexpr std::array<GpuProfile, 14> kGpuProfiles = {{
-    // 0: NVIDIA GeForce RTX 3060 (Windows D3D11)
-    {
-        0, "nvidia_rtx_3060", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ampere", "0x2504", "NVIDIA GeForce RTX 3060",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 1: NVIDIA GeForce RTX 4060 (Windows D3D11)
-    {
-        1, "nvidia_rtx_4060", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ada-lovelace", "0x2882", "NVIDIA GeForce RTX 4060",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 2: Intel Iris Xe Graphics (Windows D3D11)
-    {
-        2, "intel_iris_xe", "Windows",
-        "Google Inc. (Intel)",
-        "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "intel", "gen-12lp", "0x9a49", "Intel(R) Iris(R) Xe Graphics",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 1073741824ULL, 8, 32,
-    },
-    // 3: AMD Radeon RX 6700 XT (Windows D3D11)
-    {
-        3, "amd_rx_6700_xt", "Windows",
-        "Google Inc. (AMD)",
-        "ANGLE (AMD, AMD Radeon RX 6700 XT (0x000073DF) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "amd", "rdna-2", "0x73df", "AMD Radeon RX 6700 XT",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 64,
-    },
-    // 4: Apple M3 (macOS Metal)
-    {
-        4, "apple_m3", "macOS",
-        "Google Inc. (Apple)",
-        "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
-        "apple", "metal-3", "", "Apple M3",
-        16384, 16384, 16384, 16384, 16, 1024, 31, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 511.0f, 16.0f,
-        16384, 4, 2147483648ULL, 4, 32,
-    },
-    // 5: NVIDIA GeForce RTX 3060 Ti (Windows D3D11)
-    {
-        5, "nvidia_rtx_3060_ti", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti (0x00002489) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ampere", "0x2489", "NVIDIA GeForce RTX 3060 Ti",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 6: NVIDIA GeForce RTX 3070 (Windows D3D11)
-    {
-        6, "nvidia_rtx_3070", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ampere", "0x2484", "NVIDIA GeForce RTX 3070",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 7: NVIDIA GeForce RTX 4070 (Windows D3D11)
-    {
-        7, "nvidia_rtx_4070", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 (0x00002786) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ada-lovelace", "0x2786", "NVIDIA GeForce RTX 4070",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 8: NVIDIA GeForce GTX 1660 SUPER (Windows D3D11)
-    {
-        8, "nvidia_gtx_1660_super", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "turing", "0x21c4", "NVIDIA GeForce GTX 1660 SUPER",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 9: Intel UHD Graphics 770 (Windows D3D11)
-    {
-        9, "intel_uhd_770", "Windows",
-        "Google Inc. (Intel)",
-        "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "intel", "gen-12lp", "0x4680", "Intel(R) UHD Graphics 770",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 1073741824ULL, 8, 32,
-    },
-    // 10: AMD Radeon RX 6600 XT (Windows D3D11)
-    {
-        10, "amd_rx_6600_xt", "Windows",
-        "Google Inc. (AMD)",
-        "ANGLE (AMD, AMD Radeon RX 6600 XT (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "amd", "rdna-2", "0x73ff", "AMD Radeon RX 6600 XT",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 64,
-    },
-    // 11: AMD Radeon RX 7700 XT (Windows D3D11)
-    {
-        11, "amd_rx_7700_xt", "Windows",
-        "Google Inc. (AMD)",
-        "ANGLE (AMD, AMD Radeon RX 7700 XT (0x0000747E) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "amd", "rdna-3", "0x747e", "AMD Radeon RX 7700 XT",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 64,
-    },
-    // 12: NVIDIA GeForce RTX 4070 SUPER (Windows D3D11)
-    {
-        12, "nvidia_rtx_4070_super", "Windows",
-        "Google Inc. (NVIDIA)",
-        "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11)",
-        "nvidia", "ada-lovelace", "0x2783", "NVIDIA GeForce RTX 4070 SUPER",
-        16384, 16384, 16384, 32767, 16, 4096, 30, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 1024.0f, 16.0f,
-        16384, 4, 2147483648ULL, 32, 32,
-    },
-    // 13: Apple M2 (macOS Metal)
-    {
-        13, "apple_m2", "macOS",
-        "Google Inc. (Apple)",
-        "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
-        "apple", "metal-3", "", "Apple M2",
-        16384, 16384, 16384, 16384, 16, 1024, 31, 1024, 16, 16, 32,
-        2048, 2048, 4, 8, 8, 24, 1.0f, 1.0f, 1.0f, 511.0f, 16.0f,
-        16384, 4, 2147483648ULL, 4, 32,
-    },
-}};
+bool ArchIn(std::string_view arch, std::initializer_list<std::string_view> set) {
+  for (std::string_view a : set) {
+    if (arch == a) {
+      return true;
+    }
+  }
+  return false;
+}
 
 }  // namespace
 
-const GpuProfile& GetGpuProfile(uint32_t profile_id) {
-  if (profile_id < kGpuProfiles.size()) {
-    return kGpuProfiles[profile_id];
+GpuProfile GetGpuProfile(const KuromiumPersona& p) {
+  const auto vendor = static_cast<GpuVendor>(p.gpu_vendor);
+  const std::string_view arch = p.WebgpuArchitecture();
+  const bool nvidia = vendor == GpuVendor::kNvidia;
+  const bool amd = vendor == GpuVendor::kAmd;
+  const bool intel = vendor == GpuVendor::kIntel;
+
+  GpuProfile g{};
+  // ANGLE D3D11 GenerateCaps() for D3D_FEATURE_LEVEL_11_0/11_1 (every GPU in the
+  // catalog). Values verified against real Chrome 158 / RTX 5080.
+  g.max_texture_size = 16384;
+  g.max_cube_map_texture_size = 16384;
+  g.max_renderbuffer_size = 16384;
+  g.max_viewport_dim = 32767;
+  g.max_vertex_attribs = 16;
+  // features.skipVSConstantRegisterZero is enabled only for NVIDIA
+  // (renderer11_utils.cpp: ANGLE_FEATURE_CONDITION(..., isNvidia)).
+  g.max_vertex_uniform_vectors = nvidia ? 4095 : 4096;
+  g.max_vertex_uniform_components = g.max_vertex_uniform_vectors * 4;
+  // + 12 uniform blocks * 64KiB / 4 bytes.
+  g.max_combined_vertex_uniform_components =
+      g.max_vertex_uniform_components + 12 * 65536 / 4;
+  g.max_varying_vectors = 30;
+  g.max_fragment_uniform_vectors = 1024;
+  g.max_vertex_texture_image_units = 16;
+  g.max_texture_image_units = 16;
+  g.max_combined_texture_image_units = 32;
+  g.max_3d_texture_size = 2048;
+  g.max_array_texture_layers = 2048;
+  g.max_samples = 8;  // 8x MSAA on RGBA8/D24S8 is universal on D3D11 desktop GPUs.
+  g.max_color_attachments = 8;
+  g.max_draw_buffers = 8;
+  g.max_uniform_buffer_bindings = 24;
+  g.max_transform_feedback_interleaved_components = 120;
+  g.aliased_line_width_min = 1.0f;
+  g.aliased_line_width_max = 1.0f;
+  g.aliased_point_size_min = 1.0f;
+  g.aliased_point_size_max = 1024.0f;
+  g.max_texture_max_anisotropy = 16.0f;
+
+  // WebGPU (Dawn D3D12 after Chrome limit tiers): identical for every D3D12
+  // resource-binding-tier-3 GPU in the catalog; adapter-specific values live in
+  // GetWindowsWebGpuLimits().
+  g.webgpu_max_texture_dimension_2d = 16384;
+  g.webgpu_max_bind_groups = 4;
+  g.webgpu_max_buffer_size = 2147483648ULL;
+  if (nvidia) {
+    g.webgpu_subgroup_min_size = 32;
+    g.webgpu_subgroup_max_size = 32;
+  } else if (amd) {
+    const bool gcn = ArchIn(arch, {"gcn-4", "gcn-5"});
+    g.webgpu_subgroup_min_size = gcn ? 64 : 32;
+    g.webgpu_subgroup_max_size = 64;
+  } else {
+    g.webgpu_subgroup_min_size = 8;
+    g.webgpu_subgroup_max_size = intel ? 32 : 32;
   }
-  return kGpuProfiles[0];
+  // Native 16-bit shader ops (SM 6.2): NVIDIA Turing+, AMD GCN5+, Intel Gen9+.
+  g.webgpu_shader_f16 =
+      (nvidia && !ArchIn(arch, {"maxwell", "pascal"})) ||
+      (amd && !ArchIn(arch, {"gcn-4"})) || intel;
+  // 64-bit typed atomics: NVIDIA Turing+, AMD RDNA2+, Intel Xe-LPG+.
+  g.webgpu_atomic_vec2u_min_max =
+      (nvidia && !ArchIn(arch, {"maxwell", "pascal"})) ||
+      (amd && ArchIn(arch, {"rdna-2", "rdna-3", "rdna-4"})) ||
+      (intel && ArchIn(arch, {"xe-lpg", "xe-2lpg", "xe-2hpg"}));
+  // SV_PrimitiveID in pixel shaders is universal on D3D12 FL11+.
+  g.webgpu_primitive_index = true;
+
+  // Media engines (D3D11 video decode) by architecture generation.
+  g.hw_h264_decode = true;
+  g.hw_vp9_decode = !(nvidia && ArchIn(arch, {"maxwell"})) &&
+                    !(amd && ArchIn(arch, {"gcn-4"}));
+  g.hw_hevc_decode = true;  // Intel Gen9+, NVIDIA GM206/Pascal+, AMD Polaris+.
+  g.hw_av1_decode = (nvidia && ArchIn(arch, {"ampere", "lovelace", "blackwell"})) ||
+                    (amd && ArchIn(arch, {"rdna-2", "rdna-3", "rdna-4"})) ||
+                    (intel && ArchIn(arch, {"gen-12lp", "gen-12hp", "xe-lpg",
+                                            "xe-2lpg", "xe-2hpg"}));
+  return g;
 }
 
-uint32_t SelectGpuProfileForOsAndSeed(const std::string& os_family,
-                                      uint64_t seed) {
-  if (os_family == "macOS") {
-    return (seed & 1ULL) ? 4 : 13;
-  }
-  // 12 realistic Windows/Linux desktop GPU profiles.
-  static constexpr std::array<uint32_t, 12> kDesktopIds = {
-      0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12,
-  };
-  return kDesktopIds[seed % kDesktopIds.size()];
+bool IsHardwareVideoDecode(const KuromiumPersona& persona,
+                           std::string_view codec,
+                           int width,
+                           int height) {
+  const GpuProfile g = GetGpuProfile(persona);
+  const int64_t area = static_cast<int64_t>(width) * height;
+  if (width <= 0 || height <= 0) return false;
+  if (codec == "h264") return g.hw_h264_decode && area <= 4096LL * 2304;
+  const bool fits_8k = area <= 8192LL * 4352;
+  if (codec == "hevc") return g.hw_hevc_decode && fits_8k;
+  if (codec == "vp9") return g.hw_vp9_decode && fits_8k;
+  if (codec == "av1") return g.hw_av1_decode && fits_8k;
+  return false;
 }
 
-std::vector<std::string> GetWebGlExtensionsForProfile(uint32_t profile_id,
+std::vector<std::string> GetWebGlExtensionsForProfile(const KuromiumPersona& p,
                                                       bool is_webgl2) {
-  // Match real Windows ANGLE D3D11 / macOS Metal extension sets (excluding
-  // SwiftShader/Vulkan-only extensions like EXT_conservative_depth,
-  // EXT_depth_clamp, EXT_polygon_offset_clamp, OES_sample_variables,
-  // OES_shader_multisample_interpolation, WEBGL_polygon_mode, and
-  // WEBGL_stencil_texturing).
+  // Extension lists captured from real Windows Chrome 158 (ANGLE D3D11).
+  // The hook intersects with backend support, so names SwiftShader cannot
+  // deliver are never exposed.
   if (is_webgl2) {
     return {
         "EXT_clip_control",
         "EXT_color_buffer_float",
         "EXT_color_buffer_half_float",
+        "EXT_conservative_depth",
+        "EXT_depth_clamp",
         "EXT_disjoint_timer_query_webgl2",
         "EXT_float_blend",
+        "EXT_polygon_offset_clamp",
         "EXT_render_snorm",
         "EXT_texture_compression_bptc",
         "EXT_texture_compression_rgtc",
         "EXT_texture_filter_anisotropic",
+        "EXT_texture_mirror_clamp_to_edge",
         "EXT_texture_norm16",
         "KHR_parallel_shader_compile",
+        "NV_shader_noperspective_interpolation",
         "OES_draw_buffers_indexed",
+        "OES_sample_variables",
+        "OES_shader_multisample_interpolation",
         "OES_texture_float_linear",
         "OVR_multiview2",
+        "WEBGL_blend_func_extended",
         "WEBGL_clip_cull_distance",
         "WEBGL_compressed_texture_s3tc",
         "WEBGL_compressed_texture_s3tc_srgb",
@@ -202,7 +153,10 @@ std::vector<std::string> GetWebGlExtensionsForProfile(uint32_t profile_id,
         "WEBGL_debug_shaders",
         "WEBGL_lose_context",
         "WEBGL_multi_draw",
+        "WEBGL_polygon_mode",
         "WEBGL_provoking_vertex",
+        "WEBGL_shader_pixel_local_storage",
+        "WEBGL_stencil_texturing",
     };
   }
   return {
@@ -210,14 +164,17 @@ std::vector<std::string> GetWebGlExtensionsForProfile(uint32_t profile_id,
       "EXT_blend_minmax",
       "EXT_clip_control",
       "EXT_color_buffer_half_float",
+      "EXT_depth_clamp",
       "EXT_disjoint_timer_query",
       "EXT_float_blend",
       "EXT_frag_depth",
+      "EXT_polygon_offset_clamp",
+      "EXT_sRGB",
       "EXT_shader_texture_lod",
       "EXT_texture_compression_bptc",
       "EXT_texture_compression_rgtc",
       "EXT_texture_filter_anisotropic",
-      "EXT_sRGB",
+      "EXT_texture_mirror_clamp_to_edge",
       "KHR_parallel_shader_compile",
       "OES_element_index_uint",
       "OES_fbo_render_mipmap",
@@ -227,6 +184,7 @@ std::vector<std::string> GetWebGlExtensionsForProfile(uint32_t profile_id,
       "OES_texture_half_float",
       "OES_texture_half_float_linear",
       "OES_vertex_array_object",
+      "WEBGL_blend_func_extended",
       "WEBGL_color_buffer_float",
       "WEBGL_compressed_texture_s3tc",
       "WEBGL_compressed_texture_s3tc_srgb",
@@ -236,7 +194,87 @@ std::vector<std::string> GetWebGlExtensionsForProfile(uint32_t profile_id,
       "WEBGL_draw_buffers",
       "WEBGL_lose_context",
       "WEBGL_multi_draw",
+      "WEBGL_polygon_mode",
   };
+}
+
+bool IsWebGpuFeatureExposedOnWindows(const KuromiumPersona& p,
+                                     std::string_view f) {
+  const GpuProfile g = GetGpuProfile(p);
+  // Features that never appear on Windows D3D12 adapters (mobile texture
+  // compression, Chromium experimental features unlocked by
+  // --enable-unsafe-webgpu, Vulkan/Metal-only formats).
+  if (f.rfind("chromium-experimental-", 0) == 0 || f.rfind("dawn-", 0) == 0 ||
+      f.rfind("texture-compression-astc", 0) == 0 ||
+      f.rfind("texture-compression-etc2", 0) == 0 ||
+      f == "multi-draw-indirect") {
+    return false;
+  }
+  if (f == "shader-f16") return g.webgpu_shader_f16;
+  if (f == "atomic-vec2u-min-max") return g.webgpu_atomic_vec2u_min_max;
+  if (f == "primitive-index") return g.webgpu_primitive_index;
+  static constexpr std::array<std::string_view, 21> kWindowsCore = {{
+      "bgra8unorm-storage", "clip-distances", "core-features-and-limits",
+      "depth-clip-control", "depth32float-stencil8", "dual-source-blending",
+      "float32-blendable", "float32-filterable", "indirect-first-instance",
+      "rg11b10ufloat-renderable", "subgroup-size-control", "subgroups",
+      "texture-component-swizzle", "texture-compression-bc",
+      "texture-compression-bc-sliced-3d", "texture-compression-unaligned",
+      "texture-formats-tier1", "texture-formats-tier2", "timestamp-query",
+      "shader-f16", "primitive-index",
+  }};
+  for (std::string_view core : kWindowsCore) {
+    if (f == core) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const std::vector<WebGpuLimit>& GetWindowsWebGpuLimits(
+    const KuromiumPersona& p) {
+  // Chrome 158 Windows D3D12 values after ApplyLimitTiers (RTX 5080);
+  // the binding/storage tiers are the top tier on every resource-binding-tier-3
+  // GPU (all catalog architectures).
+  static const base::NoDestructor<std::vector<WebGpuLimit>> kLimits({
+      {"maxTextureDimension1D", 16384},
+      {"maxTextureDimension2D", 16384},
+      {"maxTextureDimension3D", 2048},
+      {"maxTextureArrayLayers", 2048},
+      {"maxBindGroups", 4},
+      {"maxBindGroupsPlusVertexBuffers", 24},
+      {"maxBindingsPerBindGroup", 1000},
+      {"maxDynamicUniformBuffersPerPipelineLayout", 10},
+      {"maxDynamicStorageBuffersPerPipelineLayout", 8},
+      {"maxSampledTexturesPerShaderStage", 48},
+      {"maxSamplersPerShaderStage", 16},
+      {"maxStorageBuffersPerShaderStage", 16},
+      {"maxStorageTexturesPerShaderStage", 8},
+      {"maxUniformBuffersPerShaderStage", 12},
+      {"maxUniformBufferBindingSize", 65536},
+      {"maxStorageBufferBindingSize", 2147483644ULL},
+      {"minUniformBufferOffsetAlignment", 256},
+      {"minStorageBufferOffsetAlignment", 256},
+      {"maxVertexBuffers", 8},
+      {"maxBufferSize", 2147483648ULL},
+      {"maxVertexAttributes", 30},
+      {"maxVertexBufferArrayStride", 2048},
+      {"maxInterStageShaderVariables", 28},
+      {"maxColorAttachments", 8},
+      {"maxColorAttachmentBytesPerSample", 128},
+      {"maxComputeWorkgroupStorageSize", 32768},
+      {"maxComputeInvocationsPerWorkgroup", 1024},
+      {"maxComputeWorkgroupSizeX", 1024},
+      {"maxComputeWorkgroupSizeY", 1024},
+      {"maxComputeWorkgroupSizeZ", 64},
+      {"maxComputeWorkgroupsPerDimension", 65535},
+      {"maxImmediateSize", 64},
+      {"maxStorageBuffersInFragmentStage", 16},
+      {"maxStorageTexturesInFragmentStage", 8},
+      {"maxStorageBuffersInVertexStage", 16},
+      {"maxStorageTexturesInVertexStage", 8},
+  });
+  return *kLimits;
 }
 
 }  // namespace kuromium

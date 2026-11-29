@@ -37,7 +37,6 @@ with sync_playwright() as p:
         executable_path="/opt/kuromium/kuromium",
         gpu_mode="hardware",
         gpu_pci="0000:01:00.0",
-        browserforge=True,
     )
     page = browser.new_page()
     page.goto("https://example.com")

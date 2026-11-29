@@ -1,4 +1,4 @@
-From e4f5ca1c67b294bb5e9680915a3f42c6204a43a0 Mon Sep 17 00:00:00 2001
+From 58d1a3e7a1d4ea4a8145a8ae76783f4b040bf9a1 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:58:43 +0800
 Subject: [PATCH] Spoof WebGL1/2 vendor, renderer, full params, extensions,
@@ -7,11 +7,10 @@ Subject: [PATCH] Spoof WebGL1/2 vendor, renderer, full params, extensions,
 ---
  .../webgl/webgl_rendering_context_base.cc     | 67 +++++++++++++++++++
  .../renderer/modules/webgpu/gpu_adapter.cc    | 22 +++++-
- v8                                            |  2 +-
- 3 files changed, 89 insertions(+), 2 deletions(-)
+ 2 files changed, 88 insertions(+), 1 deletion(-)
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 1a00418d11..5ed1bd1f76 100644
+index 1a00418d11..abe3aea674 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -24,6 +24,10 @@
@@ -124,7 +123,7 @@ index 1a00418d11..5ed1bd1f76 100644
      switch (pname) {
        case GL_IMPLEMENTATION_COLOR_READ_FORMAT:
 diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
-index 5d35a355c7..e8965b34e0 100644
+index 5d35a355c7..56118f4985 100644
 --- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
 +++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
 @@ -3,6 +3,8 @@

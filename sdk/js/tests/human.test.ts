@@ -346,3 +346,19 @@ test("IsolatedWorld accumulates cross-iframe offsets and CDP plan wrappers forwa
   const opts = buildLaunchOptions({ executablePath: "/bin/true", proxy: "socks5://127.0.0.1:1080" });
   assert.ok(opts.args.some((a: string) => a.startsWith("--host-resolver-rules=")));
 });
+
+test("launch options reject undeliverable roots and silent font_dir", () => {
+  if (os.arch() !== "arm64") {
+    assert.throws(() => buildLaunchOptions({ os: "macos", executablePath: "/x/kuromium" }), /arm64 host/);
+  }
+  assert.throws(() => buildLaunchOptions({ fontDir: "/fonts", executablePath: "/x/chrome" }), /launcher wrapper/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kuro-wrap-"));
+  fs.mkdirSync(path.join(dir, "fonts"));
+  fs.writeFileSync(path.join(dir, "fonts", "fonts-real.conf.template"), "");
+  fs.writeFileSync(path.join(dir, "kuromium"), "");
+  const o = buildLaunchOptions({ fontDir: "/fonts", executablePath: path.join(dir, "kuromium") });
+  assert.equal(o.env?.KUROMIUM_FONT_DIR, "/fonts");
+  assert.ok(!buildLaunchOptions({ executablePath: "/x/kuromium" }).args.includes("--kuromium-strip-automation-lifecycle"));
+  assert.ok(buildLaunchOptions({ executablePath: "/x/kuromium", stripAutomationLifecycle: true }).args
+    .includes("--kuromium-strip-automation-lifecycle"));
+});

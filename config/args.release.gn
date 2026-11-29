@@ -1,4 +1,4 @@
-# Distributable standalone release profile (RFC-0001 Wave 6).
+# Distributable standalone release profile.
 # Aligns C++ optimization with official Google Chrome (ThinLTO + optional PGO)
 # to eliminate C++-vs-JIT timing ratio side channels while staying within 32 GB RAM.
 

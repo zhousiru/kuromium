@@ -24,11 +24,12 @@ DEFAULT_SUITES: list[tuple[str, str]] = [
     ("m5_sdk", "verify_m5_sdk.py"),
     ("invariants", "verify_invariants.py"),
     ("humanize", "verify_humanize.py"),
-    ("browserforge", "verify_browserforge.py"),
+    ("windows_coherence", "verify_windows_coherence.py"),
 ]
 
 OPTIONAL_SUITES: dict[str, str] = {
     "tls_h2": "verify_tls_h2_parity.py",
+    "widevine": "verify_widevine.py",
 }
 
 
@@ -47,6 +48,11 @@ def main() -> int:
         action="store_true",
         help="Include live network TLS JA4 / HTTP/2 parity check (tls.peet.ws)",
     )
+    ap.add_argument(
+        "--include-widevine",
+        action="store_true",
+        help="Also run the Widevine end-to-end check (needs a user-provided CDM, KUROMIUM_WIDEVINE_CDM)",
+    )
     ap.add_argument("--json-report", type=Path, default=None, help="Optional path to write JSON summary")
     args = ap.parse_args()
 
@@ -59,6 +65,8 @@ def main() -> int:
         selected = list(DEFAULT_SUITES)
         if args.include_live_tls:
             selected.append(("tls_h2", OPTIONAL_SUITES["tls_h2"]))
+        if args.include_widevine:
+            selected.append(("widevine", OPTIONAL_SUITES["widevine"]))
 
     env = os.environ.copy()
     sdk_py = str(REPO_ROOT / "sdk" / "python")

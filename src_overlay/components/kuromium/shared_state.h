@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 
 #include "components/kuromium/kuromium_export.h"
 #include "components/kuromium/persona.h"
@@ -47,13 +48,19 @@ KUROMIUM_EXPORT void SetContextPersona(const void* context_key,
 // Reads the Persona bound to |context_key| (or default slot if unbound).
 KUROMIUM_EXPORT KuromiumPersona GetContextPersona(const void* context_key);
 
-// Removes a destroyed BrowserContext's isolated memfd entry.
+// Removes a destroyed BrowserContext's isolated memfd entry and its
+// navigation flag (called from ~BrowserContext, so a reused address never
+// inherits another context's persona).
 KUROMIUM_EXPORT void RemoveContextPersona(const void* context_key);
 
-// Live re-seed (Fortress on_restore parity) — atomically updates the shared
-// memory page so all attached renderers & workers observe the new persona.
-KUROMIUM_EXPORT KuromiumPersona ReseedContextPersona(const void* context_key,
-                                                   uint64_t new_seed);
+// A persona is fixed once its BrowserContext has committed a web document
+// (http/https/file/data/blob) in a main frame. The flag is sticky: closing the
+// tab or navigating back to about:blank does not clear it.
+KUROMIUM_EXPORT void OnMainFrameCommit(const void* context_key,
+                                       std::string_view url_scheme);
+KUROMIUM_EXPORT bool IsContextNavigated(const void* context_key);
+// True if any BrowserContext has navigated (guards browser-wide updates).
+KUROMIUM_EXPORT bool AnyContextNavigated();
 
 // Lock-free, tick-0 synchronous persona read in ANY process (Browser, Renderer,
 // Dedicated/Shared/Service Worker, GPU, Network).

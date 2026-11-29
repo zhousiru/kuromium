@@ -3,6 +3,7 @@
 #include "components/kuromium/speech_voices.h"
 
 #include "base/strings/string_util.h"
+#include "components/kuromium/windows_catalog.h"
 
 namespace kuromium {
 
@@ -62,65 +63,27 @@ std::vector<VoiceSpec> GetVoicesForPersona(const KuromiumPersona& persona) {
     return voices;
   }
 
-  // Windows / Chrome desktop TTS pack: local OS voice(s) matching primary
-  // language first, followed by standard English & Google network voices.
-  if (base::StartsWith(low, "ja")) {
-    voices.push_back({"Microsoft Haruka - Japanese (Japan)", "ja-JP", true, true});
-    voices.push_back({"Microsoft Ayumi - Japanese (Japan)", "ja-JP", true, false});
-    voices.push_back({"Microsoft Ichiro - Japanese (Japan)", "ja-JP", true, false});
-    voices.push_back({"Google 日本語", "ja-JP", false, false});
-  } else if (base::StartsWith(low, "zh-tw") || base::StartsWith(low, "zh-hk")) {
-    voices.push_back({"Microsoft Hanhan - Chinese (Traditional, Taiwan)", "zh-TW", true, true});
-    voices.push_back({"Microsoft Zhiwei - Chinese (Traditional, Taiwan)", "zh-TW", true, false});
-    voices.push_back({"Google 國語（臺灣）", "zh-TW", false, false});
-  } else if (base::StartsWith(low, "zh")) {
-    voices.push_back({"Microsoft Huihui - Chinese (Simplified, PRC)", "zh-CN", true, true});
-    voices.push_back({"Microsoft Kangkang - Chinese (Simplified, PRC)", "zh-CN", true, false});
-    voices.push_back({"Microsoft Yaoyao - Chinese (Simplified, PRC)", "zh-CN", true, false});
-    voices.push_back({"Google 普通话（中国大陆）", "zh-CN", false, false});
-  } else if (base::StartsWith(low, "de")) {
-    voices.push_back({"Microsoft Hedda - German (Germany)", "de-DE", true, true});
-    voices.push_back({"Microsoft Katja - German (Germany)", "de-DE", true, false});
-    voices.push_back({"Google Deutsch", "de-DE", false, false});
-  } else if (base::StartsWith(low, "fr")) {
-    voices.push_back({"Microsoft Hortense - French (France)", "fr-FR", true, true});
-    voices.push_back({"Microsoft Julie - French (France)", "fr-FR", true, false});
-    voices.push_back({"Google français", "fr-FR", false, false});
-  } else if (base::StartsWith(low, "es")) {
-    voices.push_back({"Microsoft Helena - Spanish (Spain)", "es-ES", true, true});
-    voices.push_back({"Microsoft Laura - Spanish (Spain)", "es-ES", true, false});
-    voices.push_back({"Google español", "es-ES", false, false});
-  } else if (base::StartsWith(low, "ko")) {
-    voices.push_back({"Microsoft Heami - Korean (Korean)", "ko-KR", true, true});
-    voices.push_back({"Google 한국의", "ko-KR", false, false});
-  } else if (base::StartsWith(low, "pt")) {
-    voices.push_back({"Microsoft Maria - Portuguese (Brazil)", "pt-BR", true, true});
-    voices.push_back({"Google português do Brasil", "pt-BR", false, false});
-  } else if (base::StartsWith(low, "ru")) {
-    voices.push_back({"Microsoft Irina - Russian (Russia)", "ru-RU", true, true});
-    voices.push_back({"Microsoft Pavel - Russian (Russia)", "ru-RU", true, false});
-    voices.push_back({"Google русский", "ru-RU", false, false});
-  } else if (base::StartsWith(low, "it")) {
-    voices.push_back({"Microsoft Elsa - Italian (Italy)", "it-IT", true, true});
-    voices.push_back({"Google italiano", "it-IT", false, false});
-  } else if (base::StartsWith(low, "nl")) {
-    voices.push_back({"Microsoft Frank - Dutch (Netherlands)", "nl-NL", true, true});
-    voices.push_back({"Google Nederlands", "nl-NL", false, false});
+  // Windows: Narrator appendix A voices of the OS display language (not of
+  // navigator.languages) + the 19 Google network voices (windows_catalog.cc).
+  for (const auto& v : WindowsFullVoices(persona)) {
+    voices.push_back({v.name, v.lang, v.local_service, v.is_default});
   }
-
-  const bool en_default = voices.empty();
-  const bool uk_default = en_default && low == "en-gb";
-  if (uk_default) {
-    voices.push_back({"Microsoft Hazel - English (United Kingdom)", "en-GB", true, true});
-    voices.push_back({"Microsoft George - English (United Kingdom)", "en-GB", true, false});
-  }
-  voices.push_back({"Microsoft David - English (United States)", "en-US", true, en_default && !uk_default});
-  voices.push_back({"Microsoft Mark - English (United States)", "en-US", true, false});
-  voices.push_back({"Microsoft Zira - English (United States)", "en-US", true, false});
-  voices.push_back({"Google US English", "en-US", false, false});
-  voices.push_back({"Google UK English Female", "en-GB", false, false});
-  voices.push_back({"Google UK English Male", "en-GB", false, false});
   return voices;
+}
+
+std::vector<VoiceSpec> GetInitialVoicesForPersona(const KuromiumPersona& persona) {
+  if (persona.OsFamily() != "Windows") {
+    return GetVoicesForPersona(persona);
+  }
+  std::vector<VoiceSpec> voices;
+  for (const auto& v : WindowsInitialVoices(persona)) {
+    voices.push_back({v.name, v.lang, v.local_service, v.is_default});
+  }
+  return voices;
+}
+
+int LocalVoicesDelayMs(const KuromiumPersona& persona) {
+  return 4 + static_cast<int>((persona.seed >> 17) % 3ULL);
 }
 
 }  // namespace kuromium

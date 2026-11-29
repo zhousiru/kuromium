@@ -1,5 +1,5 @@
 # Kuromium Self-Consistency Invariants & Rejected-Decisions Ledger
-# Inspired by Camoufox's ci/tribal-rules.yml.
+# Inspired by Camoufox's tribal-rules ledger.
 # Every entry here is enforced by tests/verify_invariants.py or review gates.
 
 schema: 1
@@ -76,7 +76,7 @@ invariants:
 
   - id: ipv4-only-unified-network
     status: enforced
-    guard: patches/10-network-webrtc/0002-network-dns-ipv4-and-socks5-udp.patch
+    guard: patches/10-network-webrtc/0002-network-dns-ipv4-only.patch
     rule: >-
       When --kuromium-ipv4-only is enabled, DNS AAAA queries, IPv6 literal resolution, and
       WebRTC IPv6 candidates are disabled together (never a split-brain third state).
@@ -86,3 +86,169 @@ invariants:
     rule: >-
       Never expose el.shadowRoot for mode:'closed' ShadowRoot in Blink JS. Use native CDP
       DOM.getDocument(pierce=true) on the control plane for standard Web Components only.
+
+  # ---- Windows unified device model ----
+  - id: persona-single-source
+    status: enforced
+    guard: tests/verify_windows_coherence.py::single_source
+    rule: >-
+      Every derived value comes from the one C++ sampler (persona.cc SamplePersona +
+      device_catalog.inc). Kuromium.setPersona / --kuromium-persona-file accept root variables
+      only; derived keys such as webglRenderer or hardwareConcurrency are rejected with an error.
+
+  - id: persona-stable-per-seed
+    status: enforced
+    guard: tests/verify_windows_coherence.py::stable_per_seed
+    rule: >-
+      The same seed (or the same profile, via .kuromium-persona.json) yields the same persona
+      field-for-field on every launch.
+
+  - id: persona-immutable-after-first-navigation
+    status: enforced
+    guard: tests/verify_windows_coherence.py::immutable_after_navigation
+    rule: >-
+      Kuromium.setPersona fails once the BrowserContext has committed an http(s)/file/data/blob
+      document in a main frame. The flag is sticky (closing the tab or returning to about:blank
+      does not clear it) and is dropped with the BrowserContext. Kuromium.onRestore is removed.
+      Switching identity means creating a new context (which also isolates the network stack).
+
+  - id: swiftshader-claims-intel-igpu
+    status: enforced
+    guard: tests/verify_windows_coherence.py::swiftshader_filter
+    rule: >-
+      In CPU-rendering mode the persona is always an Intel iGPU catalog entry: an explicit
+      catalogIndex for another GPU is rejected, relaxed sampling never drops the filter, and
+      switching hardwareGpuMode off re-samples.
+
+  - id: host-arch-macos
+    status: enforced
+    guard: tests/verify_windows_coherence.py::swiftshader_filter
+    rule: >-
+      macOS personas (Apple Silicon, UA-CH arch "arm") need an arm64 host; the SDKs and
+      Kuromium.setPersona reject os=macOS on x86_64 instead of pairing x86 with Apple M GPUs.
+
+  - id: gpu-params-follow-renderer
+    status: enforced
+    guard: tests/verify_windows_coherence.py::gpu_surface
+    rule: >-
+      WebGL parameters follow ANGLE D3D11 rules for the persona's GPU vendor (feature-level
+      constants; NVIDIA MAX_VERTEX_UNIFORM_VECTORS = 4095, others 4096) and WebGPU reports the
+      Dawn architecture of the same GPU; nothing is picked from an unrelated profile.
+
+  - id: webgpu-windows-surface
+    status: enforced
+    guard: tests/verify_windows_coherence.py::gpu_surface
+    rule: >-
+      Windows personas: adapter.info.device/description are empty (Chrome default),
+      getPreferredCanvasFormat() is bgra8unorm, limits are the Windows D3D12 tier values, and
+      no ASTC/ETC2 or chromium-experimental-* features are exposed.
+
+  - id: webrtc-udp-never-bypasses-proxy
+    status: enforced
+    guard: tests/verify_windows_coherence.py::webrtc_policy
+    rule: >-
+      socks5_udp is rejected (no SOCKS5 UDP ASSOCIATE). With a proxy the policy is
+      disable_non_proxied_udp; without one Chrome's default policy applies.
+
+  - id: fluent-scrollbar-15px
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      Windows 10/11 Chrome uses Fluent scrollbars (IsFluentScrollbarEnabled() on IS_WIN): 15px.
+
+  - id: layout-snaps-to-persona-dpr
+    status: enforced
+    guard: tests/verify_windows_coherence.py::display
+    rule: >-
+      Personas default to DPR 1.0; a DPR > 1 persona forces the same device scale factor, so
+      layout sizes are multiples of 1/DPR. The window is maximized on the persona work area
+      (outer == avail) and the viewport is never Playwright's fixed 1280x720.
+
+  - id: device-memory-chromium-rule
+    status: enforced
+    guard: tests/verify_windows_coherence.py::single_source
+    rule: >-
+      navigator.deviceMemory is a power of two in [2, 32] (approximated_device_memory.cc on
+      desktop) and comes from the catalog entry.
+
+  - id: declared-equals-observed
+    status: enforced
+    guard: tests/verify_windows_coherence.py::declared_observed
+    rule: >-
+      Persona values are what the page observes (e.g. audioSampleRate == AudioContext.sampleRate,
+      quota == upstream static quota, no fixed NetworkInformation constants).
+
+  - id: voices-follow-ui-locale
+    status: enforced
+    guard: tests/verify_windows_coherence.py::voices
+    rule: >-
+      Local voices are the Narrator standard voices of the OS display language. As in Chrome on
+      Windows, getVoices() is empty until the browser answers, the first voiceschanged carries the
+      19 Google network voices and a second one, a few ms later, adds the OS voices.
+
+  - id: windows-core-fonts-present
+    status: enforced
+    guard: tests/verify_windows_coherence.py::fonts
+    rule: >-
+      Windows core fonts exist; optional fonts (Office / FOD) exist only per persona roots
+      and only with a real file (real mode); fontconfig aliases and local() share one table.
+
+  - id: finch-windows-stable-rollouts
+    status: enforced
+    guard: tests/verify_windows_coherence.py::finch
+    rule: >-
+      Only Windows-stable Finch studies rolled out to 100% that change a web-observable feature
+      from its upstream default are pinned (FencedFrames, BrowsingTopics, ConversionMeasurement,
+      XMLRustForNonXslt disabled; refreshed with scripts/finch_seed_rollouts.py). Partial
+      experiments (e.g. GlobalPrivacyControlApi) and non-observable internals stay at default.
+
+  - id: media-power-efficient-follows-gpu
+    status: enforced
+    guard: tests/verify_windows_coherence.py::finch
+    rule: >-
+      MediaCapabilities.decodingInfo().powerEfficient on Windows personas is the persona GPU's
+      hardware decode support (Chrome's GPU-factories answer: H.264 always, VP9/HEVC/AV1 by
+      architecture, never VP8); smooth stays the engine's own value. WebCodecs
+      hardwareAcceleration probes are a documented boundary.
+
+  - id: webauthn-platform-capabilities
+    status: enforced
+    guard: tests/verify_windows_coherence.py::finch
+    rule: >-
+      Only the platform-computed WebAuthn capabilities are set from roots (UVPAA = windowsHello,
+      hybridTransport = bluetoothAvailable, passkeyPlatformAuthenticator = either,
+      conditionalGet, extension:payment); every other getClientCapabilities() entry is
+      Chromium's own.
+
+  - id: permission-prompts-pending
+    status: enforced
+    guard: tests/verify_windows_coherence.py::permissions
+    rule: >-
+      Headless auto-denies permission prompts (and records the denial); persona sessions keep the
+      ASK path pending like an unanswered prompt until navigation or tab close, so
+      permissions.query() stays 'prompt'. Granted/denied states (grant_permissions, --kuromium-geo)
+      resolve immediately. Incognito contexts keep Chrome's own incognito notification denial.
+      Boundary: getUserMedia has no capture device on the host and rejects with NotFoundError.
+
+  - id: automation-lifecycle-kept
+    status: enforced
+    guard: tests/verify_windows_coherence.py::lifecycle
+    rule: >-
+      Playwright's lifecycle switches (background timer throttling, renderer backgrounding,
+      occluded windows, bfcache) are kept by default for automation reliability;
+      strip_automation_lifecycle / --kuromium-strip-automation-lifecycle opts into real-Chrome
+      tab lifecycle.
+
+  - id: stable-channel-version
+    status: enforced
+    guard: scripts/kuromium.py::check_stable_channel
+    rule: >-
+      main builds only Windows-stable Chromium tags: `pack` fails unless CHROMIUM_VERSION's
+      milestone holds >= 10% of the newest Windows stable fraction group (versionhistory API;
+      early-stable rollouts do not count). The next milestone lives on the beta branch.
+
+  - id: swiftshader-gpu-performance
+    status: rejected
+    rule: >-
+      Boundary: CPU SwiftShader cannot match real GPU throughput; personas in SwiftShader mode only
+      claim low-end Intel iGPUs and timings are never faked.

@@ -12,8 +12,9 @@ v8:02-cdp-stealth/0002-v8-inspector-runtime-stealth.patch
 08-screen-window/0001-screen-window-media-permissions.patch
 08-screen-window/0002-css-activetext-device-query-and-icu-locale.patch
 09-host-parity/0001-webshare-sysfonts-lineending-speech-audio-geo-input.patch
-09-host-parity/0002-accept-language-webgl-coherence-and-storage-quota.patch
+09-host-parity/0002-accept-language-and-webgl-coherence.patch
 09-host-parity/0003-invariants-input-permissions-media-canvas-webrtc.patch
 10-network-webrtc/0001-webrtc-ip-spoof-and-proxy-stealth.patch
-10-network-webrtc/0002-network-dns-ipv4-and-socks5-udp.patch
+10-network-webrtc/0002-network-dns-ipv4-only.patch
 11-humanize-sdk/0001-cdp-kuromium-control-and-context-isolation.patch
+12-windows-coherence/0001-webgpu-bluetooth-webauthn-and-directwrite-font-metrics.patch

@@ -23,6 +23,15 @@ struct KUROMIUM_EXPORT VoiceSpec {
 KUROMIUM_EXPORT std::vector<VoiceSpec> GetVoicesForPersona(
     const KuromiumPersona& persona);
 
+// Windows Chrome first publishes only the Google network voices and fires a
+// second voiceschanged once SAPI has enumerated the OS voices; this is that
+// first list (the full list for non-Windows personas).
+KUROMIUM_EXPORT std::vector<VoiceSpec> GetInitialVoicesForPersona(
+    const KuromiumPersona& persona);
+// Delay between the two lists: 4-6 ms, drawn per persona (measured on Windows
+// 11 / Chrome 158: 4-9 ms after the first list on a cold browser).
+KUROMIUM_EXPORT int LocalVoicesDelayMs(const KuromiumPersona& persona);
+
 }  // namespace kuromium
 
 #endif  // COMPONENTS_KUROMIUM_SPEECH_VOICES_H_

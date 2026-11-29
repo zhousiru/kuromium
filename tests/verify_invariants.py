@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Kuromium RFC-0001 Self-Consistency Invariants & 7-Realm Parity Gate.
+"""Kuromium Self-Consistency Invariants & 7-Realm Parity Gate.
 
 Mechanically enforces every cross-API invariant and multi-realm symmetry check
-from RFC-0001 (our equivalent of Camoufox's tribal-rules guard suite):
+from ci/invariants.yml (our equivalent of Camoufox's tribal-rules guard suite):
   1. Canvas toDataURL() == toBlob() == getImageData() (pixel-identical!)
   2. DOMRect: getBoundingClientRect() == getClientRects()[0] (rects noise OFF by default)
   3. Audio: stock deterministic OfflineAudioContext (audio noise OFF by default)
@@ -11,7 +11,7 @@ from RFC-0001 (our equivalent of Camoufox's tribal-rules guard suite):
   6. Window <-> CDP MouseEvent: outerHeight > innerHeight, screenX/Y coherence, mousemove screenY > clientY, getCoalescedEvents().length >= 1, rapid clickCount (1 -> 2)
   7. WebRTC: zero fabricated srflx from host/.local, zero LAN IP leak in ICE/SDP/getStats()
   8. Locale <-> SpeechSynthesis <-> KeyboardLayout: ja-JP -> Japanese default voice + JIS layout; de-DE -> German voice + QWERTZ
-  9. Live onRestore / setPersona: TimeZoneController + Intl.DateTimeFormat + navigator.languages + voices sync in live renderer!
+  9. setPersona rejected after navigation; fresh-context root overrides apply (language, TZ, display-language voices)
   10. Hardware surfaces: WebGL2 normalized GL_VERSION/GLSL, getShaderPrecisionFormat, WebGPU full limits & non-fallback, Windows 17px scrollbar, MediaCapabilities powerEfficient, Battery desktop AC, NetInfo realistic RTT/downlink, MemoryInfo jsHeapSizeLimit
   11. 7-Realm Parity: MainFrame, same-origin iframe, about:blank iframe, srcdoc iframe, blob: iframe, DedicatedWorker, SharedWorker
 """
@@ -214,13 +214,14 @@ def run_invariants(binary: str | None) -> int:
                 }"""
             )
             _assert(env_res["dprMatch"], f"CSS resolution matches window.devicePixelRatio ({env_res['dpr']})", failures)
-            _assert(env_res["sbWidth"] == 17, f"Windows classic scrollbar width == 17px (got {env_res['sbWidth']})", failures)
+            _assert(env_res["sbWidth"] == 15, f"Windows Fluent scrollbar width == 15px (got {env_res['sbWidth']})", failures)
             _assert(env_res["anyPointerFine"] and env_res["anyHoverHover"], "CSS any-pointer:fine & any-hover:hover", failures)
             _assert(env_res["orientation"] == "landscape-primary" and env_res["angle"] == 0, f"Desktop ScreenOrientation ({env_res['orientation']}/{env_res['angle']})", failures)
             _assert(env_res["outerH"] > env_res["innerH"], f"outerHeight ({env_res['outerH']}) > innerHeight ({env_res['innerH']})", failures)
-            _assert(env_res["batCharging"] is True and env_res["batLevel"] == 1.0, f"Desktop AC battery ({env_res['batCharging']}, {env_res['batLevel']})", failures)
-            _assert(env_res["rtt"] in (50, 100) and env_res["downlink"] == 10 and env_res["ect"] == "4g", f"Realistic NetInfo ({env_res['rtt']}ms, {env_res['downlink']}Mbps, {env_res['ect']})", failures)
-            _assert(env_res["deviceMemory"] in (2, 4, 8), f"W3C Chrome deviceMemory bucket ({env_res['deviceMemory']})", failures)
+            _per = KuromiumCDP(page).get_persona()
+            _assert(env_res["batCharging"] == _per["batteryCharging"] and abs(env_res["batLevel"] - _per["batteryLevel"]) < 1e-6, f"Battery follows persona device class ({env_res['batCharging']}, {env_res['batLevel']})", failures)
+            _assert(env_res["ect"] in ("slow-2g", "2g", "3g", "4g") and env_res["rtt"] % 25 == 0, f"NetInfo from real network quality estimator ({env_res['rtt']}ms, {env_res['downlink']}Mbps, {env_res['ect']})", failures)
+            _assert(env_res["deviceMemory"] in (2, 4, 8, 16, 32), f"Chromium desktop deviceMemory bucket ({env_res['deviceMemory']})", failures)
             _assert(env_res["kbMapSize"] >= 30 and env_res["kbKeyQ"] == "q", f"KeyboardLayoutMap populated (size={env_res['kbMapSize']}, KeyQ={env_res['kbKeyQ']})", failures)
             _assert(env_res["mcSupported"] and env_res["mcPowerEfficient"], f"MediaCapabilities H.264 decodingInfo ({env_res['mcSupported']}, {env_res['mcPowerEfficient']})", failures)
 
@@ -353,28 +354,36 @@ def run_invariants(binary: str | None) -> int:
                 failures,
             )
 
-            # 8. Live onRestore / setPersona reactive TZ + Languages + Voices
+            # 8. A persona is fixed after navigation; a fresh context accepts root
+            #    overrides before its first navigation.
             cdp = KuromiumCDP(page)
-            cdp.set_persona(timezone="Asia/Tokyo", languages="ja-JP,ja")
-            live_res = page.evaluate(
-                """() => {
-                    const lang = navigator.language;
-                    const langs = Array.from(navigator.languages);
-                    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                    const voices = speechSynthesis.getVoices().map(v => ({name: v.name, lang: v.lang, def: v.default}));
-                    return { lang, langs, tz, voices };
-                }"""
-            )
-            _assert(
-                live_res["lang"] == "ja-JP" and live_res["tz"] == "Asia/Tokyo",
-                f"Live Kuromium.setPersona updates navigator.language & Intl timezone ({live_res['lang']}, {live_res['tz']})",
-                failures,
-            )
-            _assert(
-                any(v["def"] and v["lang"] == "ja-JP" for v in live_res["voices"]),
-                f"Locale-matched speechSynthesis default voice for ja-JP ({live_res['voices'][:2]})",
-                failures,
-            )
+            try:
+                cdp.set_persona(timezone="Asia/Tokyo", languages="ja-JP,ja")
+                _assert(False, "setPersona after navigation must be rejected", failures)
+            except Exception as e:  # noqa: BLE001
+                _assert("first navigation" in str(e), f"setPersona after navigation rejected ({str(e)[:80]})", failures)
+            _fresh_browser = launch(p, executable_path=binary, headless=True, seed=424242, os_name="windows")
+            fresh = _fresh_browser.new_context()
+            if fresh is not None:
+                fpage = fresh.new_page()
+                KuromiumCDP(fpage).set_persona(timezone="Asia/Tokyo", languages="ja-JP,ja")
+                fpage.goto(f"{base_url}/a", wait_until="load")
+                live_res = fpage.evaluate(
+                    """async () => {
+                        speechSynthesis.getVoices();
+                        await new Promise(r => { const ok = () => speechSynthesis.getVoices().some(v => v.localService);
+                                            if (ok()) return r(); const t = setTimeout(r, 4000);
+                                            speechSynthesis.addEventListener('voiceschanged', () => { if (ok()) { clearTimeout(t); r(); } }); });
+                        return { lang: navigator.language,
+                                 tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                                 voices: speechSynthesis.getVoices().map(v => ({name: v.name, lang: v.lang, def: v.default})) }; }"""
+                )
+                _assert(live_res["lang"] == "ja-JP" and live_res["tz"] == "Asia/Tokyo",
+                        f"Fresh-context setPersona applies language & timezone ({live_res['lang']}, {live_res['tz']})", failures)
+                _assert(any(v["def"] and v["lang"] == "ja-JP" for v in live_res["voices"]),
+                        f"Display-language default voice for ja-JP ({live_res['voices'][:2]})", failures)
+                fresh.close()
+            _fresh_browser.close()
 
             # 9. Persistent .kuromium-seed file created
             seed_file = Path(prof_dir) / ".kuromium-seed"
@@ -403,6 +412,10 @@ def run_invariants(binary: str | None) -> int:
         b_res = page2.evaluate(
             r"""async () => {
                 const km = await navigator.keyboard.getLayoutMap();
+                speechSynthesis.getVoices();
+                await new Promise(r => { const ok = () => speechSynthesis.getVoices().some(v => v.localService);
+                                    if (ok()) return r(); const t = setTimeout(r, 4000);
+                                    speechSynthesis.addEventListener('voiceschanged', () => { if (ok()) { clearTimeout(t); r(); } }); });
                 const voices = speechSynthesis.getVoices().map(v => ({name: v.name, lang: v.lang, def: v.default}));
                 // Gather ICE candidates without STUN -> must NOT fabricate srflx!
                 const cands = [];

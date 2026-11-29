@@ -20,7 +20,7 @@ jobs:
       - name: Shell script syntax & ShellCheck
         run: |
           bash -n packaging/kuromium
-          shellcheck packaging/kuromium
+          shellcheck packaging/kuromium docker/runtime-entrypoint.sh
 
       - name: Validate patches/series 1-to-1 integrity & ci/invariants.yml
         run: |
@@ -57,7 +57,8 @@ jobs:
           import re
           from pathlib import Path
 
-          forbidden = re.compile(r"/home/siru|cabin-wsl|cabin-dev|\bkromium\b", re.IGNORECASE)
+          forbidden = re.compile(r"/home/siru|cabin-wsl|cabin-dev|siru-pc|kuromium-research|\bRFC-?000\d|\bkromium\b",
+                                 re.IGNORECASE)
           hits = []
           for p in Path(".").rglob("*"):
               if ".git" in p.parts or p.is_dir() or p.is_symlink():
@@ -75,22 +76,54 @@ jobs:
           print("Repo hygiene check passed")
           PY
 
+      - name: Referenced repo paths exist (ci/, docs/, READMEs)
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          ref = re.compile(r"(?<![\w/.-])((?:patches|tests|scripts|docker|ci|docs|packaging|assets)/[\w./-]+\.(?:patch|py|yml|md|json|sh|template|gn))")
+          sources = [*Path("ci").glob("*.yml"), *Path("docs").glob("*.md"), *Path(".").glob("README*.md"),
+                     Path("AGENTS.md"), Path("CHANGELOG.md")]
+          missing = []
+          for src in sources:
+              for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+                  for m in ref.finditer(line):
+                      path = m.group(1).rstrip(".")
+                      if "<" in path or "*" in path:
+                          continue
+                      if not Path(path).exists():
+                          missing.append(f"{src}:{lineno}: {path}")
+          assert not missing, "Dangling repo paths:\n" + "\n".join(missing)
+          print(f"Referenced paths OK ({len(sources)} files)")
+          PY
+
       - name: Python syntax, Ruff lint & SDK unit/smoke checks
         run: |
           python3 -m compileall -q scripts/ sdk/python/kuromium/ tests/
-          pip install -q ruff browserforge
+          pip install -q ruff
           ruff check --select E9,F63,F7,F82 scripts/ sdk/python/kuromium/ tests/
           python3 tests/test_python_sdk_unit.py
           PYTHONPATH=sdk/python python3 - <<'PY'
-          from kuromium import generate_browserforge_persona, build_launch_options
+          from kuromium import build_launch_options
+          from kuromium.fingerprint import validate_root_overrides
 
-          p = generate_browserforge_persona(os_name="windows", seed=12345)
-          assert p.os == "Windows"
-          assert p.deviceMemory in (2, 4, 8)
-          assert p.scrollbarWidth == 17
-          opts = build_launch_options(executable_path="/bin/true", persona=p, ipv4_only=True)
+          # hardware is sampled in C++; the SDK only passes root variables.
+          opts = build_launch_options(executable_path="/bin/true", persona={"seed": "12345", "languages": "ja-JP,ja"},
+                                      ipv4_only=True, sandbox=False)
           assert "--kuromium-ipv4-only" in opts["args"]
           assert "--hide-scrollbars" in opts["ignore_default_args"]
+          for bad in ({"webglRenderer": "x"}, {"hardwareConcurrency": 8}):
+              try:
+                  validate_root_overrides(bad)
+                  raise SystemExit("derived key accepted")
+              except ValueError:
+                  pass
+          try:
+              build_launch_options(executable_path="/bin/true", socks5_udp=True)
+              raise SystemExit("socks5_udp accepted")
+          except ValueError:
+              pass
           print("Python SDK smoke check passed")
           PY
 
@@ -102,6 +135,8 @@ jobs:
           const o = buildLaunchOptions({ executablePath: '/bin/true', seed: 42, ipv4Only: true });
           if (!o.args.includes('--kuromium-ipv4-only')) throw new Error('missing --kuromium-ipv4-only');
           if (!o.ignoreDefaultArgs.includes('--hide-scrollbars')) throw new Error('missing --hide-scrollbars');
+          let rejected = false; try { buildLaunchOptions({ executablePath: '/bin/true', socks5Udp: true }); } catch { rejected = true; }
+          if (!rejected) throw new Error('socks5Udp accepted');
           console.log('TypeScript SDK smoke check passed');
           "
 

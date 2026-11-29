@@ -14,7 +14,7 @@ namespace kuromium {
 
 // Filters or rewrites an ICE candidate string according to persona WebRTC
 // policy and optional spoofed public exit IP.
-// RFC-0001 GAP-S01: Never fabricates a `srflx` candidate from a `host`/.local
+// Never fabricates a `srflx` candidate from a `host`/.local
 // candidate; only rewrites a genuinely gathered `srflx` candidate.
 // Returns std::nullopt to suppress/drop the candidate, or the sanitized string.
 KUROMIUM_EXPORT std::optional<std::string> FilterOrRewriteIceCandidate(

@@ -1,0 +1,261 @@
+From c83028fcd88e63071440553b269bb393af858d22 Mon Sep 17 00:00:00 2001
+From: Kuromium <dev@kuromium.local>
+Date: Sun, 29 Nov 2026 22:02:29 +0800
+Subject: [PATCH] Add Windows coherence hooks: WebGPU canvas format,
+ WebBluetooth, WebAuthn platform capabilities, DirectWrite text metrics,
+ Windows UA sheet
+
+---
+ .../core/layout/layout_theme_linux.cc         |  6 ++++
+ .../renderer/modules/bluetooth/bluetooth.cc   | 29 +++++++++++++++++--
+ .../public_key_credential.cc                  | 27 +++++++++++++++++
+ .../blink/renderer/modules/webgpu/gpu.cc      |  6 ++++
+ .../renderer/platform/fonts/font_metrics.cc   |  4 ++-
+ .../platform/fonts/font_platform_data.cc      |  7 +++++
+ .../platform/fonts/simple_font_data.cc        |  6 +++-
+ 7 files changed, 80 insertions(+), 5 deletions(-)
+
+diff --git a/third_party/blink/renderer/core/layout/layout_theme_linux.cc b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+index caffc334ea..6c9432f8e4 100644
+--- a/third_party/blink/renderer/core/layout/layout_theme_linux.cc
++++ b/third_party/blink/renderer/core/layout/layout_theme_linux.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/core/layout/layout_theme_linux.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "third_party/blink/public/resources/grit/blink_resources.h"
+ #include "third_party/blink/renderer/core/html/forms/html_select_element.h"
+@@ -20,6 +21,11 @@ LayoutTheme& LayoutTheme::NativeTheme() {
+ }
+ 
+ String LayoutThemeLinux::ExtraDefaultStyleSheet() {
++  // Windows Chrome has no linux.css (button-like ButtonFace
++  // <select>, beige range accent); Windows personas use the shared UA sheet.
++  if (kuromium::GetPersona().IsWindows()) {
++    return LayoutThemeDefault::ExtraDefaultStyleSheet();
++  }
+   String stylesheet = StrCat(
+       {LayoutThemeDefault::ExtraDefaultStyleSheet(),
+        UncompressResourceAsASCIIString(IDR_UASTYLE_THEME_CHROMIUM_LINUX_CSS)});
+diff --git a/third_party/blink/renderer/modules/bluetooth/bluetooth.cc b/third_party/blink/renderer/modules/bluetooth/bluetooth.cc
+index a3a41a0cf1..7cff29ffc8 100644
+--- a/third_party/blink/renderer/modules/bluetooth/bluetooth.cc
++++ b/third_party/blink/renderer/modules/bluetooth/bluetooth.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/bluetooth/bluetooth.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <utility>
+ 
+@@ -333,6 +334,14 @@ ScriptPromise<IDLBoolean> Bluetooth::getAvailability(
+     return ToResolvedPromise<IDLBoolean>(script_state, false);
+   }
+ 
++  // Windows persona answers from its device_class root (laptops
++  // have Bluetooth) instead of the Linux host's BlueZ adapter.
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.IsWindows()) {
++    return ToResolvedPromise<IDLBoolean>(script_state,
++                                         kpersona.bluetooth_available != 0);
++  }
++
+   CHECK(window->IsSecureContext());
+   EnsureServiceConnection(window);
+ 
+@@ -429,7 +438,10 @@ ScriptPromise<BluetoothDevice> Bluetooth::requestDevice(
+     return EmptyPromise();
+   }
+ 
+-  AddUnsupportedPlatformConsoleMessage(window);
++  const auto kpersona = kuromium::GetPersona();
++  if (!kpersona.IsWindows()) {
++    AddUnsupportedPlatformConsoleMessage(window);
++  }
+   CHECK(window->IsSecureContext());
+ 
+   // If the algorithm is not allowed to show a popup, reject promise with a
+@@ -441,8 +453,6 @@ ScriptPromise<BluetoothDevice> Bluetooth::requestDevice(
+     return EmptyPromise();
+   }
+ 
+-  EnsureServiceConnection(window);
+-
+   // In order to convert the arguments from service names and aliases to just
+   // UUIDs, do the following substeps:
+   auto device_options = mojom::blink::WebBluetoothRequestDeviceOptions::New();
+@@ -452,6 +462,19 @@ ScriptPromise<BluetoothDevice> Bluetooth::requestDevice(
+   if (exception_state.HadException())
+     return EmptyPromise();
+ 
++  if (kpersona.IsWindows()) {
++    // behave like a Windows user closing the device chooser
++    // (or a desktop without an adapter); never touch the host's BlueZ.
++    exception_state.ThrowDOMException(
++        DOMExceptionCode::kNotFoundError,
++        kpersona.bluetooth_available
++            ? "User cancelled the requestDevice() chooser."
++            : "Bluetooth adapter not available.");
++    return EmptyPromise();
++  }
++
++  EnsureServiceConnection(window);
++
+   // Subsequent steps are handled in the browser process.
+   auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<BluetoothDevice>>(
+       script_state, exception_state.GetContext());
+diff --git a/third_party/blink/renderer/modules/credentialmanagement/public_key_credential.cc b/third_party/blink/renderer/modules/credentialmanagement/public_key_credential.cc
+index 794929577b..68677ec3dc 100644
+--- a/third_party/blink/renderer/modules/credentialmanagement/public_key_credential.cc
++++ b/third_party/blink/renderer/modules/credentialmanagement/public_key_credential.cc
+@@ -7,6 +7,9 @@
+ #include <utility>
+ #include <variant>
+ 
++#include "components/kuromium/shared_state.h"
++#include "components/kuromium/windows_catalog.h"
++
+ #include "third_party/abseil-cpp/absl/functional/overload.h"
+ #include "third_party/blink/public/mojom/webauthn/authenticator.mojom-shared.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+@@ -96,6 +99,26 @@ void OnGetClientCapabilitiesComplete(
+     results.emplace_back("extension:remoteClientDataJSON", true);
+   }
+ 
++  // Windows personas report Windows Hello capabilities from the
++  // persona root (windows_catalog.cc), not the Linux host authenticator.
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.IsWindows()) {
++    for (const auto& [name, supported] :
++         kuromium::WindowsWebAuthnClientCapabilities(kpersona)) {
++      const String key = String::FromUtf8(name);
++      bool found = false;
++      for (auto& entry : results) {
++        if (entry.first == key) {
++          entry.second = supported;
++          found = true;
++        }
++      }
++      if (!found) {
++        results.emplace_back(key, supported);
++      }
++    }
++  }
++
+   // Results should be sorted lexicographically based on the keys.
+   std::sort(
+       results.begin(), results.end(),
+@@ -193,6 +216,10 @@ PublicKeyCredential::isUserVerifyingPlatformAuthenticatorAvailable(
+       WebFeature::
+           kCredentialManagerIsUserVerifyingPlatformAuthenticatorAvailable);
+ 
++  const auto kpersona = kuromium::GetPersona();
++  if (kpersona.IsWindows()) {
++    resolver->Resolve(kpersona.windows_hello != 0);  // return promise;
++  }
+   auto* authenticator =
+       CredentialManagerProxy::From(script_state)->Authenticator();
+   authenticator->IsUserVerifyingPlatformAuthenticatorAvailable(
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu.cc b/third_party/blink/renderer/modules/webgpu/gpu.cc
+index 74daeb175a..8e2e1df453 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/webgpu/gpu.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <utility>
+ 
+@@ -401,6 +402,11 @@ V8GPUTextureFormat GPU::getPreferredCanvasFormat() {
+ }
+ 
+ wgpu::TextureFormat GPU::GetPreferredCanvasFormat() {
++  // Windows Chrome prefers BGRA8Unorm (the RGBA choice below is a
++  // Mesa/Vulkan-GL interop workaround that does not apply to SwiftShader).
++  if (kuromium::GetPersona().IsWindows()) {
++    return wgpu::TextureFormat::BGRA8Unorm;
++  }
+ #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX)
+   // Interop of vulkan and GL has mesa driver bugs for BGRA format
+   // See anglebug.com/40644739
+diff --git a/third_party/blink/renderer/platform/fonts/font_metrics.cc b/third_party/blink/renderer/platform/fonts/font_metrics.cc
+index dbc02916cc..b1689d048c 100644
+--- a/third_party/blink/renderer/platform/fonts/font_metrics.cc
++++ b/third_party/blink/renderer/platform/fonts/font_metrics.cc
+@@ -28,6 +28,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/fonts/font_metrics.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "base/compiler_specific.h"
+ #include "base/containers/span.h"
+@@ -126,9 +127,10 @@ void FontMetrics::AscentDescentWithHacks(
+     // the descent part of the glyph may be truncated when displayed in a
+     // 'overflow: hidden' container.  To avoid that, borrow 1 unit from the
+     // ascent when possible.
++    // Windows has no such adjustment.
+     if (descent < metrics.fDescent &&
+         platform_data.GetFontRenderStyle().use_subpixel_positioning &&
+-        ascent >= 1) {
++        ascent >= 1 && !kuromium::GetPersona().IsWindows()) {
+       ++descent;
+       --ascent;
+     }
+diff --git a/third_party/blink/renderer/platform/fonts/font_platform_data.cc b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+index a1db0415e0..5fc37a894f 100644
+--- a/third_party/blink/renderer/platform/fonts/font_platform_data.cc
++++ b/third_party/blink/renderer/platform/fonts/font_platform_data.cc
+@@ -19,6 +19,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/fonts/font_platform_data.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include "base/bit_cast.h"
+ #include "base/compiler_specific.h"
+@@ -112,6 +113,12 @@ FontPlatformData::FontPlatformData(sk_sp<SkTypeface> typeface,
+   WebFontRenderStyle system_style;
+   system_style = QuerySystemRenderStyle(family, text_size,
+                                         typeface_->fontStyle(), text_rendering);
++  // DirectWrite always positions glyphs at subpixel offsets
++  // (fractional advances) on Windows, independent of the device scale factor;
++  // Linux only does so above DSF 1 (font_render_params_linux.cc).
++  if (kuromium::GetPersona().IsWindows()) {
++    system_style.use_subpixel_positioning = 1;
++  }
+ 
+   // In web tests, ignore system preference for subpixel positioning,
+   // or explicitly disable if requested.
+diff --git a/third_party/blink/renderer/platform/fonts/simple_font_data.cc b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
+index a147db831d..65b7907e64 100644
+--- a/third_party/blink/renderer/platform/fonts/simple_font_data.cc
++++ b/third_party/blink/renderer/platform/fonts/simple_font_data.cc
+@@ -28,6 +28,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/platform/fonts/simple_font_data.h"
++#include "components/kuromium/shared_state.h"
+ 
+ #include <unicode/utf16.h>
+ 
+@@ -202,7 +203,10 @@ void SimpleFontData::PlatformInit(bool subpixel_ascent_descent,
+ #endif
+ 
+ #if !BUILDFLAG(IS_APPLE)
+-  if (metrics.fAvgCharWidth) {
++  // Skia's DirectWrite port never fills fAvgCharWidth, so Windows
++  // Chrome always sizes text controls from the 'x' advance; FreeType reads
++  // OS/2 xAvgCharWidth instead. Windows personas follow the DirectWrite rule.
++  if (metrics.fAvgCharWidth && !kuromium::GetPersona().IsWindows()) {
+     avg_char_width_ = metrics.fAvgCharWidth;
+   } else {
+ #endif
+-- 
+2.55.0
+

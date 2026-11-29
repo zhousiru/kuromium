@@ -70,13 +70,13 @@ class PythonSdkUnitTest(unittest.TestCase):
         wrapper = kuromium.KuromiumCDP(sync_cdp)
         wrapper.get_persona(scope="context")
         wrapper.set_persona(timezone="Asia/Tokyo")
-        wrapper.on_restore(seed=12345)
+        self.assertFalse(hasattr(wrapper, "on_restore"))
+        self.assertFalse(hasattr(kuromium, "on_restore"))
         self.assertEqual(
             sync_cdp.calls,
             [
                 ("Kuromium.getPersona", {"scope": "context"}),
                 ("Kuromium.setPersona", {"timezone": "Asia/Tokyo"}),
-                ("Kuromium.onRestore", {"seed": "12345"}),
             ],
         )
 
@@ -85,13 +85,11 @@ class PythonSdkUnitTest(unittest.TestCase):
             aw = kuromium.AsyncKuromiumCDP(async_cdp)
             await aw.get_persona()
             await aw.set_persona(languages="ja-JP,ja")
-            await aw.on_restore(seed=99, scope="browser")
             self.assertEqual(
                 async_cdp.calls,
                 [
                     ("Kuromium.getPersona", {}),
                     ("Kuromium.setPersona", {"languages": "ja-JP,ja"}),
-                    ("Kuromium.onRestore", {"seed": "99", "scope": "browser"}),
                 ],
             )
 
@@ -117,6 +115,58 @@ class PythonSdkUnitTest(unittest.TestCase):
         self.assertIn("--kuromium-ipv4-only", opts["args"])
         self.assertTrue(any(a.startswith("--host-resolver-rules=") for a in opts["args"]))
         self.assertIn("--hide-scrollbars", opts["ignore_default_args"])
+        self.assertIn("--kuromium-proxied", opts["args"])
+
+    def test_undeliverable_roots_and_font_wrapper(self) -> None:
+        import platform
+        import tempfile
+        if platform.machine().lower() not in ("arm64", "aarch64"):
+            with self.assertRaises(ValueError):
+                kuromium.build_launch_options(executable_path="/x/kuromium", os_name="macos")
+        with self.assertRaises(ValueError):
+            kuromium.build_launch_options(executable_path="/x/chrome", font_dir="/fonts")
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "fonts").mkdir()
+            (Path(d) / "fonts" / "fonts-real.conf.template").write_text("")
+            opts = kuromium.build_launch_options(executable_path=str(Path(d) / "kuromium"), font_dir="/fonts")
+            self.assertEqual(opts["env"]["KUROMIUM_FONT_DIR"], "/fonts")
+        self.assertNotIn("--kuromium-strip-automation-lifecycle",
+                         kuromium.build_launch_options(executable_path="/x/kuromium")["args"])
+        self.assertIn("--kuromium-strip-automation-lifecycle",
+                      kuromium.build_launch_options(executable_path="/x/kuromium",
+                                                    strip_automation_lifecycle=True)["args"])
+
+    def test_root_only_contract(self) -> None:
+        from kuromium.fingerprint import validate_root_overrides
+        with self.assertRaises(ValueError):
+            validate_root_overrides({"webglRenderer": "x"})
+        with self.assertRaises(ValueError):
+            validate_root_overrides({"hardwareConcurrency": 8})
+        self.assertEqual(validate_root_overrides({"languages": "ja-JP,ja", "scope": "context"}),
+                         {"languages": "ja-JP,ja", "scope": "context"})
+        with self.assertRaises(ValueError):
+            kuromium.build_launch_options(executable_path="/bin/true", socks5_udp=True)
+        with self.assertRaises(ValueError):
+            kuromium.set_persona(_FakeSyncCDP(), uaString="Mozilla/5.0")
+
+    def test_real_window_default(self) -> None:
+        from kuromium.launcher import _default_real_window
+
+        class _B:
+            def __init__(self):
+                self.calls = []
+
+            def new_context(self, **kw):
+                self.calls.append(kw)
+                return kw
+
+            def new_page(self, **kw):
+                self.calls.append(kw)
+                return kw
+
+        b = _default_real_window(_B())
+        self.assertEqual(b.new_context(), {"no_viewport": True})
+        self.assertEqual(b.new_page(viewport={"width": 800, "height": 600}), {"viewport": {"width": 800, "height": 600}})
 
 
 if __name__ == "__main__":

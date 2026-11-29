@@ -71,12 +71,12 @@ std::optional<std::string> FilterOrRewriteIceCandidate(
   std::string& ip_token = tokens[4];
   const std::string& cand_type = tokens[7];
 
-  // Unified IPv4-only consistency (RFC-0001 / Camoufox ipv4-only-network).
+  // Unified IPv4-only consistency.
   if (persona.ipv4_only && LooksLikeIpv6(ip_token)) {
     return std::nullopt;
   }
 
-  // RFC-0001 GAP-S01 (no-made-up-srflx):
+  // no-made-up-srflx (ci/invariants.yml):
   // NEVER convert a host / mDNS .local candidate into a fabricated `srflx`
   // candidate! A server-verified STUN check will immediately flag a `srflx`
   // whose STUN Binding Request never arrived.

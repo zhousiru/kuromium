@@ -4,14 +4,14 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-基于上游 Chromium `158.0.8127.88` 的纯源码元仓库（`src_overlay/` + 17 个有序补丁）。按原样提供。
+基于上游 Chromium `158.0.8127.88` 的纯源码元仓库（`src_overlay/` + 18 个有序补丁）。按原样提供。
 
 ---
 
 ## 实现范围
 
 - **纯 C++，零主世界 JS 注入**：改动全部位于 Blink、V8 Inspector、Skia/ANGLE 与网络栈，不向页面注入脚本。
-- **单进程多上下文隔离**：通过共享内存跨 Renderer、Worker、OOPIF、GPU 与网络进程同步环境状态，支持原生 CDP 运行时热切换。
+- **单进程多上下文隔离**：通过共享内存跨 Renderer、Worker、OOPIF、GPU 与网络进程同步环境状态；每个上下文一个 persona，首次导航后固定。
 - **跨接口一致性**：Canvas、权限、媒体查询、输入事件、滚动条、WebGL/WebGPU 与时区/语言/语音全链路对齐；接入 BrowserForge 真实桌面分布，默认保留原生 Audio 与几何布局，网络层支持严格 WebRTC 防泄漏与纯 IPv4 DNS。
 - **SDK**：提供 Python（Sync/Async）与 TypeScript 的 Playwright 封装，支持 Isolated-World 透明交互与 Linux 硬件 GPU 透传。
 - **发行构建**：静态 ThinLTO 构建，启用 Chromium PGO 与 V8 Builtins PGO。
@@ -24,10 +24,10 @@ Linux x86_64 headless（`--headless=new`，CPU SwiftShader，`out/release`）只
 
 | 检查项 | 结果 |
 |---|---:|
-| `tests/run_all.py --include-live-tls` | **6 / 6 pass**（`28.0s`，31 项不变量全过，0 主世界泄漏） |
+| `tests/run_all.py --include-live-tls --include-widevine` | **7 / 7 pass**（`39.0s`，0 主世界泄漏） |
 | Sannysoft | **57 / 57 pass** |
 | Rebrowser Detector | **0 leaks**（所有自动项绿灯） |
-| CreepJS | **0% headless · 0% lies**（仅 CPU SwiftShader 带来的 `25% like headless`） |
+| CreepJS | **0% headless · 0% stealth**（仅 CPU SwiftShader 带来的 `25% like headless`） |
 | `tls.peet.ws` / BrowserLeaks WebRTC | **Chrome 158 原生 JA4 & H2 · 0 leaks** |
 
 ---
@@ -49,7 +49,7 @@ python3 scripts/kuromium.py verify --profile release --include-live-tls
 ## 最小用法
 
 ```bash
-pip install -e sdk/python[browserforge]
+pip install -e sdk/python
 ```
 
 ```python
@@ -60,7 +60,6 @@ with sync_playwright() as p:
     browser = kuromium.launch(
         p,
         executable_path="/path/to/kuromium",
-        browserforge=True,
         humanize=True,
         ipv4_only=True,
     )
@@ -79,6 +78,7 @@ with sync_playwright() as p:
 
 - [CHANGELOG.md](CHANGELOG.md)
 - [docs/SDK_REFERENCE.md](docs/SDK_REFERENCE.md)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - [docs/HARDWARE_GPU.md](docs/HARDWARE_GPU.md)
 - [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md)
 - [docs/UPGRADE_LOG.md](docs/UPGRADE_LOG.md)

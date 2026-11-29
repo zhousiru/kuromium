@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -13,21 +15,52 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/values.h"
 #include "components/kuromium/gpu_profiles.h"
 #include "components/kuromium/noise.h"
+#include "components/kuromium/windows_catalog.h"
 
 namespace kuromium {
 
 namespace {
 
+// Must equal CHROMIUM_VERSION.
 constexpr char kDefaultMajorVersion[] = "158";
 constexpr char kDefaultFullVersion[] = "158.0.8127.88";
+constexpr char kWindowsBuild[] = "26100";  // 24H2/25H2 share UA-CH 19.0.0
+constexpr char kPersonaRootsFile[] = ".kuromium-persona.json";
 
-#include "components/kuromium/device_corpus.inc"
+#include "components/kuromium/device_catalog.inc"
+
+// Minimal non-Windows presets (out of scope, kept functional).
+struct OtherOsEntry {
+  const char* os;
+  const char* webgl_vendor;
+  const char* webgl_renderer;
+  const char* webgpu_vendor;
+  const char* webgpu_arch;
+  GpuVendor vendor;
+  int32_t sw, sh, avail_top, avail_h;
+  float dpr;
+  uint32_t cores;
+  float mem;
+};
+constexpr OtherOsEntry kOtherOs[] = {
+    {"macOS", "Google Inc. (Apple)",
+     "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+     "apple", "metal-3", GpuVendor::kApple, 1440, 900, 38, 818, 2.0f, 8u, 8.0f},
+    {"macOS", "Google Inc. (Apple)",
+     "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+     "apple", "metal-3", GpuVendor::kApple, 1512, 982, 38, 900, 2.0f, 8u, 16.0f},
+    {"Linux", "Google Inc. (Intel)",
+     "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2), OpenGL 4.6)",
+     "intel", "gen-12lp", GpuVendor::kIntel, 1920, 1080, 32, 1048, 1.0f, 8u, 16.0f},
+};
 
 template <size_t N>
 std::string_view FieldView(const std::array<char, N>& arr) {
@@ -50,6 +83,25 @@ std::optional<std::string> GetFlag(const base::CommandLine& cmd,
   return std::nullopt;
 }
 
+bool ParseBoolish(std::string_view v) {
+  std::string lower = base::ToLowerASCII(v);
+  return lower == "1" || lower == "on" || lower == "true" || lower == "yes";
+}
+
+// Every macOS catalog entry is Apple Silicon, whose UA-CH architecture is
+// "arm"; the CPU architecture stays locked to the host, so macOS personas need
+// an arm64 host.
+bool OsSupportedOnHost(std::string_view canonical_os) {
+  return canonical_os != "macOS" || HostArchString() == "arm64";
+}
+
+std::string CanonicalOs(std::string_view os_name) {
+  std::string lower = base::ToLowerASCII(os_name);
+  if (lower == "macos" || lower == "mac" || lower == "darwin") return "macOS";
+  if (lower == "linux") return "Linux";
+  return "Windows";
+}
+
 uint64_t LoadOrCreateProfileSeed(const base::CommandLine& cmd) {
   if (auto seed_str = GetFlag(cmd, "kuromium-seed", "fingerprint")) {
     uint64_t parsed = 0;
@@ -58,8 +110,7 @@ uint64_t LoadOrCreateProfileSeed(const base::CommandLine& cmd) {
     }
     return HashOrigin(*seed_str);
   }
-
-  // Persistent profile seed (CloakBrowser .cloakbrowser-seed parity).
+  // Persistent profile seed.
   if (cmd.HasSwitch("user-data-dir")) {
     base::FilePath dir = cmd.GetSwitchValuePath("user-data-dir");
     if (!dir.empty()) {
@@ -79,9 +130,204 @@ uint64_t LoadOrCreateProfileSeed(const base::CommandLine& cmd) {
       return generated;
     }
   }
-
   uint64_t generated = base::RandUint64();
   return generated != 0 ? generated : 77889911ULL;
+}
+
+void ApplyNoiseSeeds(KuromiumPersona* p) {
+  const bool canvas_noise = p->noise_enabled && !p->hardware_gpu_mode;
+  p->canvas_seed = canvas_noise ? Mix64(p->seed ^ 0x43414E56ULL) : 0ULL;
+  p->webgl_seed = canvas_noise ? Mix64(p->seed ^ 0x57474C32ULL) : 0ULL;
+  p->audio_seed = p->audio_noise_enabled ? Mix64(p->seed ^ 0x41554449ULL) : 0ULL;
+  p->rects_seed = p->rects_noise_enabled ? Mix64(p->seed ^ 0x52454354ULL) : 0ULL;
+}
+
+// Deterministic per-root draw in [0, 100).
+uint32_t Draw(uint64_t seed, uint64_t salt) {
+  return static_cast<uint32_t>(Mix64(seed ^ salt) % 100ULL);
+}
+
+bool EntryAllowedInSwiftShader(const DeviceCatalogEntry& e) {
+  return e.vendor == GpuVendor::kIntel && e.integrated;
+}
+
+int SelectWindowsEntry(const KuromiumPersona& p, const SampleConstraints& c) {
+  const int n = static_cast<int>(std::size(kWindowsDeviceCatalog));
+  // CPU-rendered personas only claim low-end Intel iGPUs, whatever else is
+  // asked for (an explicit index or relaxed constraints never bypass it).
+  auto allowed = [&](int i) {
+    return p.hardware_gpu_mode || EntryAllowedInSwiftShader(kWindowsDeviceCatalog[i]);
+  };
+  if (c.catalog_index >= 0 && c.catalog_index < n && allowed(c.catalog_index)) {
+    return c.catalog_index;
+  }
+  // Relax DPR first, then device class.
+  for (int relax = 0; relax < 3; ++relax) {
+    std::vector<int> candidates;
+    for (int i = 0; i < n; ++i) {
+      const auto& e = kWindowsDeviceCatalog[i];
+      if (!allowed(i)) {
+        continue;
+      }
+      if (relax < 1 &&
+          std::fabs(e.device_pixel_ratio - c.device_pixel_ratio) > 0.01f) {
+        continue;
+      }
+      if (relax < 2 && c.device_class >= 0 &&
+          static_cast<int>(e.laptop) != c.device_class) {
+        continue;
+      }
+      candidates.push_back(i);
+    }
+    if (!candidates.empty()) {
+      return candidates[Mix64(p.seed ^ 0xCA7A1060ULL) % candidates.size()];
+    }
+  }
+  return 0;
+}
+
+void SetUserAgent(KuromiumPersona* p, std::string_view ua_os) {
+  CopyField(p->ua_brand, "Google Chrome");
+  CopyField(p->ua_major_version, kDefaultMajorVersion);
+  CopyField(p->ua_full_version, kDefaultFullVersion);
+  CopyField(p->ua_model, "");
+  p->ua_mobile = 0;
+  CopyField(p->ua_string, std::string("Mozilla/5.0 (") + std::string(ua_os) +
+                              ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
+                              kDefaultMajorVersion + ".0.0.0 Safari/537.36");
+}
+
+void DeriveSoftwareRoots(KuromiumPersona* p) {
+  const bool laptop = p->device_class == 1;
+  // BrowserForge real traffic: ~82% webcams, Office fonts ~0.7-0.8 (Agency FB /
+  // Monotype Corsiva / Haettenschweiler presence), Windows Hello on nearly all
+  // Microsoft-account sign-ins.
+  p->has_webcam = laptop ? 1 : (Draw(p->seed, 0x57454243ULL) < 60 ? 1 : 0);
+  p->bluetooth_available =
+      laptop ? 1 : (Draw(p->seed, 0x42544C45ULL) < 50 ? 1 : 0);
+  p->office_fonts = Draw(p->seed, 0x4F464649ULL) < 75 ? 1 : 0;
+  p->windows_hello = Draw(p->seed, 0x48454C4FULL) < 90 ? 1 : 0;
+  p->prefers_dark_mode = Draw(p->seed, 0x4441524BULL) < 33 ? 1 : 0;
+  // Battery: desktops report AC/full; laptops follow BrowserForge's mix
+  // (~45% full on AC, 25% charging, 30% discharging).
+  p->battery_charging = 1;
+  p->battery_level = 1.0f;
+  p->battery_discharging_time = 0.0;
+  if (laptop) {
+    const uint32_t r = Draw(p->seed, 0x42415454ULL);
+    const uint32_t lvl =
+        20 + static_cast<uint32_t>(Mix64(p->seed ^ 0x4C564CULL) % 79ULL);
+    if (r >= 45 && r < 70) {
+      p->battery_charging = 1;
+      p->battery_level = static_cast<float>(lvl) / 100.0f;
+    } else if (r >= 70) {
+      p->battery_charging = 0;
+      p->battery_level = static_cast<float>(lvl) / 100.0f;
+      p->battery_discharging_time = 180.0 * lvl + 600.0;
+    }
+  }
+}
+
+struct RootFlags {
+  std::optional<bool> dark;
+  std::optional<bool> office;
+  std::optional<bool> hello;
+  std::optional<bool> webcam;
+  std::optional<bool> bluetooth;
+};
+
+void ApplyRootFlags(KuromiumPersona* p, const RootFlags& f) {
+  if (f.dark) p->prefers_dark_mode = *f.dark ? 1 : 0;
+  if (f.office) p->office_fonts = *f.office ? 1 : 0;
+  if (f.hello) p->windows_hello = *f.hello ? 1 : 0;
+  if (f.webcam) p->has_webcam = *f.webcam ? 1 : 0;
+  if (f.bluetooth) p->bluetooth_available = *f.bluetooth ? 1 : 0;
+}
+
+void DeriveWebrtcPolicy(KuromiumPersona* p, bool explicit_policy) {
+  if (explicit_policy) return;
+  // the only root for WebRTC routing is the egress. Without a
+  // proxy Chrome's default policy (mDNS host + real srflx) is the population
+  // norm; behind a proxy that cannot carry UDP, non-proxied UDP is disabled.
+  CopyField(p->webrtc_policy,
+            p->proxied ? "disable_non_proxied_udp" : "default");
+}
+
+}  // namespace
+
+std::string_view HostArchString() {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return "arm64";
+#else
+  return "x86_64";
+#endif
+}
+
+std::string DeriveUiLocaleFromLanguages(std::string_view languages) {
+  size_t comma = languages.find(',');
+  std::string primary((comma == std::string_view::npos)
+                          ? languages
+                          : languages.substr(0, comma));
+  base::TrimWhitespaceASCII(primary, base::TRIM_ALL, &primary);
+  if (primary.empty()) return "en-US";
+  if (primary.find('-') == std::string::npos) {
+    // Windows display languages are always region-qualified.
+    static constexpr std::pair<std::string_view, std::string_view> kDefaults[] = {
+        {"en", "en-US"}, {"zh", "zh-CN"}, {"ja", "ja-JP"}, {"ko", "ko-KR"},
+        {"de", "de-DE"}, {"fr", "fr-FR"}, {"es", "es-ES"}, {"it", "it-IT"},
+        {"pt", "pt-BR"}, {"ru", "ru-RU"}, {"nl", "nl-NL"}, {"pl", "pl-PL"},
+    };
+    for (const auto& [lang, loc] : kDefaults) {
+      if (base::EqualsCaseInsensitiveASCII(primary, lang)) {
+        return std::string(loc);
+      }
+    }
+  }
+  return primary;
+}
+
+std::string DeriveKeyboardLayoutFromLanguages(std::string_view languages) {
+  std::string primary =
+      base::ToLowerASCII(DeriveUiLocaleFromLanguages(languages));
+  if (base::StartsWith(primary, "ja")) return "jp";
+  if (base::StartsWith(primary, "de")) return "de";
+  if (base::StartsWith(primary, "fr")) return "fr";
+  if (base::StartsWith(primary, "es")) return "es";
+  if (base::StartsWith(primary, "ko")) return "kr";
+  if (primary == "en-gb") return "uk";
+  return "us";
+}
+
+float NormalizeDeviceMemory(double gib) {
+  // ApproximatedDeviceMemory: power of two in [2, 32] on desktop.
+  static constexpr float kBuckets[] = {2.0f, 4.0f, 8.0f, 16.0f, 32.0f};
+  float best = 8.0f;
+  double best_d = 1e9;
+  for (float b : kBuckets) {
+    double d = std::fabs(std::log2(std::max(gib, 0.25)) - std::log2(b));
+    if (d < best_d) {
+      best_d = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+uint64_t DeriveJsHeapLimitForMemory(float device_memory) {
+  // V8 Heap::HeapSizeFromPhysicalMemory: old generation = RAM / 4, capped at
+  // 4 GiB (pointer-compression cage), plus young generation. Real Chrome 158 on
+  // >=16 GiB reports 4395630592 (= 4 GiB + 96 MiB).
+  const uint64_t gib = 1024ULL * 1024ULL * 1024ULL;
+  const uint64_t mib = 1024ULL * 1024ULL;
+  uint64_t old_gen = std::min<uint64_t>(
+      static_cast<uint64_t>(static_cast<double>(device_memory) *
+                            static_cast<double>(gib)) /
+          4,
+      4 * gib);
+  uint64_t young = old_gen >= 4 * gib   ? 96 * mib
+                   : old_gen >= 2 * gib ? 48 * mib
+                                        : 24 * mib;
+  return old_gen + young;
 }
 
 std::string BuildAcceptLanguageHeader(std::string_view languages) {
@@ -114,72 +360,9 @@ std::string BuildAcceptLanguageHeader(std::string_view languages) {
   return out.empty() ? "en-US,en;q=0.9" : out;
 }
 
-const DeviceCorpusEntry* SelectCorpusEntry(std::string_view os_family,
-                                           uint64_t seed) {
-  const std::string_view host_arch = HostArchString();
-  std::vector<const DeviceCorpusEntry*> matches;
-  matches.reserve(kDeviceCorpus.size());
-  for (const auto& entry : kDeviceCorpus) {
-    if (os_family == entry.os_family && host_arch == entry.arch) {
-      matches.push_back(&entry);
-    }
-  }
-  if (matches.empty()) {
-    // Fallback to matching OS family if host arch has no entries for that OS.
-    for (const auto& entry : kDeviceCorpus) {
-      if (os_family == entry.os_family) {
-        matches.push_back(&entry);
-      }
-    }
-  }
-  if (matches.empty()) {
-    return &kDeviceCorpus[0];
-  }
-  return matches[Mix64(seed ^ 0xBF01ULL) % matches.size()];
-}
-
-uint32_t MapRendererToGpuProfileId(std::string_view os_family,
-                                   std::string_view vendor) {
-  if (os_family == "macOS") return 4;
-  std::string low = base::ToLowerASCII(vendor);
-  if (low.find("intel") != std::string::npos) return 2;
-  if (low.find("amd") != std::string::npos) return 3;
-  return 0;
-}
-
-}  // namespace
-
-std::string_view HostArchString() {
-#if defined(__aarch64__) || defined(_M_ARM64)
-  return "arm64";
-#else
-  return "x86_64";
-#endif
-}
-
-std::string DeriveKeyboardLayoutFromLanguages(std::string_view languages) {
-  size_t comma = languages.find(',');
-  std::string primary = base::ToLowerASCII(
-      (comma == std::string_view::npos) ? languages : languages.substr(0, comma));
-  base::TrimWhitespaceASCII(primary, base::TRIM_ALL, &primary);
-  if (base::StartsWith(primary, "ja")) return "jp";
-  if (base::StartsWith(primary, "de")) return "de";
-  if (base::StartsWith(primary, "fr")) return "fr";
-  if (base::StartsWith(primary, "es")) return "es";
-  if (base::StartsWith(primary, "ko")) return "kr";
-  if (base::StartsWith(primary, "zh")) return "us";
-  if (primary == "en-gb") return "uk";
-  return "us";
-}
-
-uint64_t DeriveJsHeapLimitForMemory(float device_memory) {
-  // Real 64-bit desktop Chrome V8 heap size limits aligned to RAM tier.
-  if (device_memory <= 2.0f) return 1090519040ULL;
-  if (device_memory <= 4.0f) return 2197815296ULL;
-  return 4294705152ULL;
-}
-
 std::string_view KuromiumPersona::OsFamily() const { return FieldView(os_family); }
+std::string_view KuromiumPersona::OsBuild() const { return FieldView(os_build); }
+std::string_view KuromiumPersona::UiLocale() const { return FieldView(ui_locale); }
 std::string_view KuromiumPersona::UaString() const { return FieldView(ua_string); }
 std::string_view KuromiumPersona::UaPlatform() const { return FieldView(ua_platform); }
 std::string_view KuromiumPersona::UaPlatformVersion() const { return FieldView(ua_platform_version); }
@@ -196,608 +379,495 @@ std::string_view KuromiumPersona::WebglVendor() const { return FieldView(webgl_v
 std::string_view KuromiumPersona::WebglRenderer() const { return FieldView(webgl_renderer); }
 std::string_view KuromiumPersona::WebgpuVendor() const { return FieldView(webgpu_vendor); }
 std::string_view KuromiumPersona::WebgpuArchitecture() const { return FieldView(webgpu_architecture); }
-std::string_view KuromiumPersona::WebgpuDevice() const { return FieldView(webgpu_device); }
-std::string_view KuromiumPersona::WebgpuDescription() const { return FieldView(webgpu_description); }
 std::string_view KuromiumPersona::Timezone() const { return FieldView(timezone); }
 std::string_view KuromiumPersona::ColorGamut() const { return FieldView(color_gamut); }
 std::string_view KuromiumPersona::KeyboardLayout() const { return FieldView(keyboard_layout); }
-std::string_view KuromiumPersona::NetworkEffectiveType() const { return FieldView(network_effective_type); }
 std::string_view KuromiumPersona::WebrtcPolicy() const { return FieldView(webrtc_policy); }
 std::string_view KuromiumPersona::WebrtcPublicIp() const { return FieldView(webrtc_public_ip); }
 
-void ApplyGpuProfileToPersona(KuromiumPersona* persona, uint32_t gpu_profile_id) {
-  const GpuProfile& gpu = GetGpuProfile(gpu_profile_id);
-  persona->gpu_profile_id = gpu.id;
-  CopyField(persona->webgl_vendor, gpu.webgl_vendor);
-  CopyField(persona->webgl_renderer, gpu.webgl_renderer);
-  CopyField(persona->webgpu_vendor, gpu.webgpu_vendor);
-  CopyField(persona->webgpu_architecture, gpu.webgpu_architecture);
-  CopyField(persona->webgpu_device, gpu.webgpu_device);
-  CopyField(persona->webgpu_description, gpu.webgpu_description);
-  persona->webgpu_subgroup_min_size = gpu.webgpu_subgroup_min_size;
-  persona->webgpu_subgroup_max_size = gpu.webgpu_subgroup_max_size;
-  persona->webgpu_max_buffer_size = gpu.webgpu_max_buffer_size;
+void DeriveLocaleFields(KuromiumPersona* p) {
+  if (p->Languages().empty()) {
+    CopyField(p->languages, "en-US,en");
+  }
+  std::string langs(p->Languages());
+  if (p->UiLocale().empty()) {
+    CopyField(p->ui_locale, DeriveUiLocaleFromLanguages(langs));
+  }
+  CopyField(p->accept_language, BuildAcceptLanguageHeader(langs));
+  if (p->KeyboardLayout().empty()) {
+    CopyField(p->keyboard_layout, DeriveKeyboardLayoutFromLanguages(langs));
+  }
 }
 
-void ApplyOsPresetToPersona(KuromiumPersona* persona,
-                            std::string_view os_name,
-                            uint64_t seed) {
-  std::string lower = base::ToLowerASCII(os_name);
-  CopyField(persona->ua_brand, "Google Chrome");
-  CopyField(persona->ua_major_version, kDefaultMajorVersion);
-  CopyField(persona->ua_full_version, kDefaultFullVersion);
-  CopyField(persona->ua_model, "");
-  persona->ua_mobile = 0;
-
-  std::string canonical_os = "Windows";
-  if (lower == "macos" || lower == "mac" || lower == "darwin") {
-    canonical_os = "macOS";
-  } else if (lower == "linux") {
-    canonical_os = "Linux";
-  }
-
-  // Sample a BrowserForge-calibrated joint-distribution device entry matching
-  // both OS and host CPU architecture (RFC-0001 GAP-D06 & GAP-D13).
-  const DeviceCorpusEntry* entry = SelectCorpusEntry(canonical_os, seed);
+void SamplePersona(KuromiumPersona* p, const SampleConstraints& c) {
+  const std::string os = CanonicalOs(c.os);
   const bool is_arm_host = (HostArchString() == "arm64");
+  CopyField(p->os_family, os);
+  CopyField(p->ua_architecture, is_arm_host ? "arm" : "x86");
+  CopyField(p->ua_bitness, "64");
+  CopyField(p->color_gamut, "srgb");
+  p->color_depth = 24;
+  p->avail_left = 0;
+  p->max_touch_points = 0;
+  p->audio_sample_rate = 48000;
+  p->audio_max_channel_count = 2;
+  p->window_maximized = 1;
+  p->window_screen_x = 0;
+  p->window_screen_y = 0;
 
-  if (canonical_os == "macOS") {
-    CopyField(persona->os_family, "macOS");
-    CopyField(persona->ua_platform, "macOS");
-    CopyField(persona->ua_platform_version, "14.6.1");
-    CopyField(persona->ua_architecture, is_arm_host ? "arm" : "x86");
-    CopyField(persona->ua_bitness, "64");
-    CopyField(persona->navigator_platform, "MacIntel");
-    CopyField(persona->ua_string,
-              std::string("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/") +
-                  kDefaultMajorVersion + ".0.0.0 Safari/537.36");
-    persona->scrollbar_width = 0;  // macOS overlay scrollbar
-    CopyField(persona->color_gamut, "p3");
-    persona->audio_sample_rate = 48000;
-    persona->audio_max_channel_count = 2;
-    persona->audio_output_latency = 0.005333;
-  } else if (canonical_os == "Linux") {
-    CopyField(persona->os_family, "Linux");
-    CopyField(persona->ua_platform, "Linux");
-    CopyField(persona->ua_platform_version, "6.8.0");
-    CopyField(persona->ua_architecture, is_arm_host ? "arm" : "x86");
-    CopyField(persona->ua_bitness, "64");
-    CopyField(persona->navigator_platform, is_arm_host ? "Linux aarch64" : "Linux x86_64");
-    CopyField(persona->ua_string,
-              std::string("Mozilla/5.0 (X11; Linux x86_64) "
-                          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/") +
-                  kDefaultMajorVersion + ".0.0.0 Safari/537.36");
-    persona->scrollbar_width = 15;
-    CopyField(persona->color_gamut, "srgb");
-    persona->audio_sample_rate = 48000;
-    persona->audio_max_channel_count = 2;
-    persona->audio_output_latency = 0.02;
+  if (os == "Windows") {
+    const int idx = SelectWindowsEntry(*p, c);
+    const DeviceCatalogEntry& e = kWindowsDeviceCatalog[idx];
+    p->catalog_version = kDeviceCatalogVersion;
+    p->catalog_index = idx;
+    CopyField(p->os_build, kWindowsBuild);
+    CopyField(p->ua_platform, "Windows");
+    CopyField(p->ua_platform_version,
+              WindowsPlatformVersionForBuild(kWindowsBuild));
+    CopyField(p->navigator_platform, "Win32");
+    SetUserAgent(p, "Windows NT 10.0; Win64; x64");
+    CopyField(p->webgl_vendor, e.webgl_vendor);
+    CopyField(p->webgl_renderer, e.webgl_renderer);
+    p->gpu_vendor = static_cast<uint8_t>(e.vendor);
+    p->gpu_integrated = e.integrated ? 1 : 0;
+    CopyField(p->webgpu_vendor, e.vendor == GpuVendor::kNvidia ? "nvidia"
+                                : e.vendor == GpuVendor::kAmd  ? "amd"
+                                                               : "intel");
+    CopyField(p->webgpu_architecture, e.webgpu_architecture);
+    p->device_class = e.laptop ? 1 : 0;
+    p->screen_width = e.screen_width;
+    p->screen_height = e.screen_height;
+    p->avail_width = e.screen_width;
+    p->avail_height = e.screen_height - e.taskbar_height;
+    p->avail_top = 0;
+    p->device_pixel_ratio = e.device_pixel_ratio;
+    p->hardware_concurrency = e.hardware_concurrency;
+    p->device_memory = NormalizeDeviceMemory(e.device_memory);
+    // Maximized Windows Chrome: outer == avail; tab strip + toolbar = 87 DIP.
+    p->outer_width_delta = 0;
+    p->outer_height_delta = 87;
+    p->scrollbar_width = 15;  // Fluent scrollbars on Windows 10/11 (IS_WIN).
+    p->audio_output_latency = 0.04;
   } else {
-    CopyField(persona->os_family, "Windows");
-    CopyField(persona->ua_platform, "Windows");
-    CopyField(persona->ua_platform_version, "15.0.0");
-    CopyField(persona->ua_architecture, is_arm_host ? "arm" : "x86");
-    CopyField(persona->ua_bitness, "64");
-    CopyField(persona->navigator_platform, "Win32");
-    CopyField(persona->ua_string,
-              std::string("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/") +
-                  kDefaultMajorVersion + ".0.0.0 Safari/537.36");
-    persona->scrollbar_width = 17;  // Windows classic scrollbar width
-    CopyField(persona->color_gamut, "srgb");
-    persona->audio_sample_rate = 48000;
-    persona->audio_max_channel_count = 2;
-    persona->audio_output_latency = 0.01;
+    const bool mac = os == "macOS";
+    std::vector<const OtherOsEntry*> pool;
+    for (const auto& e : kOtherOs) {
+      if (os == e.os) pool.push_back(&e);
+    }
+    const OtherOsEntry& e =
+        *pool[Mix64(p->seed ^ 0xCA7A1061ULL) % pool.size()];
+    p->catalog_version = 0;
+    p->catalog_index = -1;
+    CopyField(p->os_build, "");
+    CopyField(p->ua_platform, mac ? "macOS" : "Linux");
+    CopyField(p->ua_platform_version, mac ? "14.6.1" : "6.8.0");
+    CopyField(p->navigator_platform,
+              mac ? "MacIntel"
+                  : (is_arm_host ? "Linux aarch64" : "Linux x86_64"));
+    SetUserAgent(p, mac ? "Macintosh; Intel Mac OS X 10_15_7"
+                        : "X11; Linux x86_64");
+    CopyField(p->webgl_vendor, e.webgl_vendor);
+    CopyField(p->webgl_renderer, e.webgl_renderer);
+    p->gpu_vendor = static_cast<uint8_t>(e.vendor);
+    p->gpu_integrated = 1;
+    CopyField(p->webgpu_vendor, e.webgpu_vendor);
+    CopyField(p->webgpu_architecture, e.webgpu_arch);
+    p->device_class = mac ? 1 : 0;
+    p->screen_width = e.sw;
+    p->screen_height = e.sh;
+    p->avail_width = e.sw;
+    p->avail_height = e.avail_h;
+    p->avail_top = e.avail_top;
+    p->device_pixel_ratio = e.dpr;
+    p->hardware_concurrency = e.cores;
+    p->device_memory = e.mem;
+    p->outer_width_delta = 0;
+    p->outer_height_delta = mac ? 88 : 85;
+    p->scrollbar_width = mac ? 0 : 15;
+    if (mac) CopyField(p->color_gamut, "p3");
+    p->audio_output_latency = mac ? 0.005333 : 0.02;
   }
-
-  // Apply the coherent BrowserForge device tuple atomically.
-  persona->screen_width = entry->screen_width;
-  persona->screen_height = entry->screen_height;
-  persona->avail_width = entry->avail_width;
-  persona->avail_height = entry->avail_height;
-  persona->avail_top = entry->avail_top;
-  persona->avail_left = 0;
-  persona->device_pixel_ratio = entry->device_pixel_ratio;
-  persona->outer_width_delta = entry->outer_width_delta;
-  persona->outer_height_delta = entry->outer_height_delta;
-  persona->hardware_concurrency = entry->hardware_concurrency;
-  persona->device_memory = entry->device_memory;
-  persona->js_heap_size_limit = DeriveJsHeapLimitForMemory(entry->device_memory);
-
-  persona->gpu_profile_id = MapRendererToGpuProfileId(canonical_os, entry->webgl_vendor);
-  CopyField(persona->webgl_vendor, entry->webgl_vendor);
-  CopyField(persona->webgl_renderer, entry->webgl_renderer);
-  CopyField(persona->webgpu_vendor, entry->webgpu_vendor);
-  CopyField(persona->webgpu_architecture, entry->webgpu_architecture);
-  CopyField(persona->webgpu_device, entry->webgpu_device);
-  CopyField(persona->webgpu_description, entry->webgpu_description);
-  persona->webgpu_subgroup_min_size = entry->webgpu_subgroup_min_size;
-  persona->webgpu_subgroup_max_size = entry->webgpu_subgroup_max_size;
-  persona->webgpu_max_buffer_size =
-      static_cast<uint64_t>(entry->webgpu_max_buffer_mb) * 1024ULL * 1024ULL;
-}
-
-void ReseedPersona(KuromiumPersona* persona, uint64_t new_seed) {
-  if (new_seed == 0) {
-    new_seed = base::RandUint64();
-    if (new_seed == 0) new_seed = 77889911ULL;
-  }
-  persona->seed = new_seed;
-  persona->canvas_seed =
-      (persona->noise_enabled && !persona->hardware_gpu_mode)
-          ? Mix64(new_seed ^ 0x43414E56ULL)
-          : 0ULL;
-  persona->webgl_seed =
-      (persona->noise_enabled && !persona->hardware_gpu_mode)
-          ? Mix64(new_seed ^ 0x57474C32ULL)
-          : 0ULL;
-  // RFC-0001 GAP-S02 & GAP-S03: Audio & ClientRects noise default OFF so
-  // stock Chrome population invariants hold cleanly unless explicitly enabled.
-  persona->audio_seed =
-      persona->audio_noise_enabled ? Mix64(new_seed ^ 0x41554449ULL) : 0ULL;
-  persona->rects_seed =
-      persona->rects_noise_enabled ? Mix64(new_seed ^ 0x52454354ULL) : 0ULL;
-
-  // Realistic non-zero desktop window coordinates (small offset or maximized 0,0).
-  const uint64_t h_pos = Mix64(new_seed ^ 0x504F53ULL);
-  if ((h_pos & 3ULL) == 0) {
-    persona->window_screen_x = 0;
-    persona->window_screen_y = (persona->OsFamily() == "macOS") ? 38 : 0;
-  } else {
-    persona->window_screen_x = static_cast<int32_t>((h_pos % 96ULL) + 8);
-    persona->window_screen_y = static_cast<int32_t>(((h_pos >> 8) % 48ULL) + 8);
-  }
-  // Realistic desktop broadband network profile.
-  constexpr std::array<uint32_t, 3> kRtts = {50, 50, 100};
-  persona->network_rtt_ms = kRtts[Mix64(new_seed ^ 0x4E4554ULL) % kRtts.size()];
-  persona->network_downlink_mbps = 10.0f;
-  CopyField(persona->network_effective_type, "4g");
-  persona->battery_charging = 1;
-  persona->battery_level = 1.0f;
-  persona->max_touch_points = 0;
+  p->js_heap_size_limit = DeriveJsHeapLimitForMemory(p->device_memory);
+  const GpuProfile gpu = GetGpuProfile(*p);
+  p->webgpu_subgroup_min_size = gpu.webgpu_subgroup_min_size;
+  p->webgpu_subgroup_max_size = gpu.webgpu_subgroup_max_size;
+  DeriveSoftwareRoots(p);
+  ApplyNoiseSeeds(p);
+  DeriveLocaleFields(p);
 }
 
 KuromiumPersona BuildDefaultPersona(uint64_t seed) {
   KuromiumPersona p;
-  ReseedPersona(&p, seed);
-  ApplyOsPresetToPersona(&p, "Windows", p.seed);
+  p.seed = seed != 0 ? seed : 77889911ULL;
   CopyField(p.languages, "en-US,en");
-  CopyField(p.accept_language, BuildAcceptLanguageHeader("en-US,en"));
-  CopyField(p.keyboard_layout, DeriveKeyboardLayoutFromLanguages("en-US,en"));
   CopyField(p.timezone, "America/New_York");
-  CopyField(p.webrtc_policy, "disable_non_proxied_udp");
-  CopyField(p.webrtc_public_ip, "");
+  CopyField(p.webrtc_policy, "default");
+  SamplePersona(&p, SampleConstraints());
   return p;
 }
 
 KuromiumPersona BuildPersonaFromCommandLine(const base::CommandLine& cmd) {
-  uint64_t seed = LoadOrCreateProfileSeed(cmd);
-  KuromiumPersona p = BuildDefaultPersona(seed);
+  KuromiumPersona p;
+  p.seed = LoadOrCreateProfileSeed(cmd);
+  CopyField(p.languages, "en-US,en");
+  CopyField(p.timezone, "America/New_York");
 
   if (cmd.HasSwitch("kuromium-disable")) {
+    SamplePersona(&p, SampleConstraints());
     p.enabled = 0;
     return p;
   }
 
-  // Hardware GPU mode check before noise seeding (RFC GAP-S03).
+  SampleConstraints constraints;
+  RootFlags root_flags;
   if (auto gm = GetFlag(cmd, "kuromium-gpu-mode")) {
     std::string lower = base::ToLowerASCII(*gm);
-    if (lower == "hardware" || lower == "hw") {
-      p.hardware_gpu_mode = 1;
-      p.canvas_seed = 0;
-      p.webgl_seed = 0;
+    p.hardware_gpu_mode = (lower == "hardware" || lower == "hw") ? 1 : 0;
+  }
+  if (auto os_flag = GetFlag(cmd, "kuromium-os", "fingerprint-platform")) {
+    const std::string os = CanonicalOs(*os_flag);
+    if (OsSupportedOnHost(os)) {
+      constraints.os = os;
+    } else {
+      LOG(ERROR) << "kuromium: os=" << os
+                 << " needs an arm64 host; using a Windows persona";
+    }
+  }
+  if (auto v = GetFlag(cmd, "kuromium-dpr")) {
+    double dpr = 0;
+    if (base::StringToDouble(*v, &dpr) && dpr >= 1.0 && dpr <= 2.0) {
+      constraints.device_pixel_ratio = static_cast<float>(dpr);
+    }
+  }
+  if (auto v = GetFlag(cmd, "kuromium-device-class")) {
+    constraints.device_class =
+        (*v == "laptop") ? 1 : (*v == "desktop" ? 0 : -1);
+  }
+  if (auto v = GetFlag(cmd, "kuromium-catalog-index")) {
+    int idx = -1;
+    if (base::StringToInt(*v, &idx)) constraints.catalog_index = idx;
+  }
+  if (auto v = GetFlag(cmd, "kuromium-languages", "uxr-languages")) {
+    CopyField(p.languages, *v);
+  }
+  if (auto v = GetFlag(cmd, "kuromium-ui-locale")) {
+    CopyField(p.ui_locale, *v);
+  }
+  if (auto v = GetFlag(cmd, "kuromium-keyboard-layout")) {
+    CopyField(p.keyboard_layout, base::ToLowerASCII(*v));
+  }
+  if (auto v = GetFlag(cmd, "kuromium-timezone", "uxr-timezone")) {
+    CopyField(p.timezone, *v);
+  }
+  if (auto v = GetFlag(cmd, "kuromium-color-scheme", "uxr-color-scheme")) {
+    root_flags.dark = base::ToLowerASCII(*v) == "dark";
+  }
+  if (auto v = GetFlag(cmd, "kuromium-office-fonts")) root_flags.office = ParseBoolish(*v);
+  if (auto v = GetFlag(cmd, "kuromium-windows-hello")) root_flags.hello = ParseBoolish(*v);
+  if (auto v = GetFlag(cmd, "kuromium-webcam")) root_flags.webcam = ParseBoolish(*v);
+  if (auto v = GetFlag(cmd, "kuromium-bluetooth")) root_flags.bluetooth = ParseBoolish(*v);
+  if (auto v = GetFlag(cmd, "kuromium-noise-mode")) {
+    std::string mode = base::ToLowerASCII(*v);
+    p.noise_enabled = (mode == "off" || mode == "none" || mode == "stock" ||
+                       mode == "stock-parity")
+                          ? 0
+                          : 1;
+  }
+  if (auto v = GetFlag(cmd, "kuromium-audio-noise")) p.audio_noise_enabled = ParseBoolish(*v);
+  if (auto v = GetFlag(cmd, "kuromium-rects-noise")) p.rects_noise_enabled = ParseBoolish(*v);
+  if (cmd.HasSwitch("kuromium-ipv4-only")) p.ipv4_only = 1;
+  // Egress root: a browser-wide proxy is visible on the command line.
+  p.proxied = (cmd.HasSwitch("proxy-server") || cmd.HasSwitch("proxy-pac-url") ||
+               cmd.HasSwitch("kuromium-proxied"))
+                  ? 1
+                  : 0;
+  // SOCKS5 UDP ASSOCIATE is not implemented; the former
+  // --kuromium-socks5-udp switch is ignored so UDP can never bypass the proxy.
+  if (cmd.HasSwitch("kuromium-socks5-udp")) {
+    LOG(ERROR) << "kuromium: --kuromium-socks5-udp is not supported; ignored";
+  }
+  const char* font_mode = std::getenv("KUROMIUM_FONT_MODE");
+  p.font_mode_real =
+      (font_mode && std::string_view(font_mode) == "real") ? 1 : 0;
+
+  // Persisted identity: keep the same catalog entry across
+  // restarts and catalog updates.
+  base::FilePath roots_file;
+  if (cmd.HasSwitch("user-data-dir")) {
+    base::FilePath dir = cmd.GetSwitchValuePath("user-data-dir");
+    if (!dir.empty()) {
+      roots_file = dir.AppendASCII(kPersonaRootsFile);
+      std::string content;
+      if (constraints.catalog_index < 0 &&
+          base::ReadFileToString(roots_file, &content)) {
+        if (auto d = base::JSONReader::ReadDict(
+                content, base::JSON_PARSE_CHROMIUM_EXTENSIONS)) {
+          const std::string* renderer = d->FindString("webglRenderer");
+          std::optional<int> index = d->FindInt("catalogIndex");
+          std::optional<double> dpr = d->FindDouble("devicePixelRatio");
+          std::optional<int> cores = d->FindInt("hardwareConcurrency");
+          std::optional<int> sw = d->FindInt("screenWidth");
+          const int n = static_cast<int>(std::size(kWindowsDeviceCatalog));
+          auto matches = [&](int i) {
+            const auto& e = kWindowsDeviceCatalog[i];
+            return renderer && *renderer == e.webgl_renderer &&
+                   (!dpr || std::fabs(*dpr - e.device_pixel_ratio) < 0.01) &&
+                   (!cores ||
+                    static_cast<uint32_t>(*cores) == e.hardware_concurrency) &&
+                   (!sw || *sw == e.screen_width);
+          };
+          if (index && *index >= 0 && *index < n && matches(*index)) {
+            constraints.catalog_index = *index;
+          } else {
+            for (int i = 0; i < n; ++i) {
+              if (matches(i)) {
+                constraints.catalog_index = i;
+                break;
+              }
+            }
+          }
+          if (const std::string* os = d->FindString("os")) {
+            if (!cmd.HasSwitch("kuromium-os") &&
+                OsSupportedOnHost(CanonicalOs(*os))) {
+              constraints.os = CanonicalOs(*os);
+            }
+          }
+        }
+      }
     }
   }
 
-  // OS preset first so individual flags or persona file can override fields.
-  if (auto os_flag = GetFlag(cmd, "kuromium-os", "fingerprint-platform")) {
-    ApplyOsPresetToPersona(&p, *os_flag, seed);
-  } else if (auto ua_plat = GetFlag(cmd, "kuromium-ua-platform", "uxr-ua-platform")) {
-    ApplyOsPresetToPersona(&p, *ua_plat, seed);
-  }
+  SamplePersona(&p, constraints);
+  ApplyRootFlags(&p, root_flags);
 
-  // Optional BrowserForge / external JSON persona file loaded at tick 0.
+  // Root-only JSON persona file (SDK `persona=` overrides).
   if (auto pfile = GetFlag(cmd, "kuromium-persona-file")) {
     base::FilePath fp = base::FilePath::FromUTF8Unsafe(*pfile);
     std::string content;
     if (base::ReadFileToString(fp, &content)) {
-      ParsePersonaJsonOverrides(content, &p);
+      std::vector<std::string> rejected;
+      if (!ParsePersonaJsonOverrides(content, &p, &rejected)) {
+        LOG(ERROR) << "kuromium: persona file rejected (derived/unknown keys: "
+                   << base::JoinString(rejected, ",") << ")";
+      }
       if (base::EndsWith(*pfile, ".kuromium-tmp.json")) {
         base::DeleteFile(fp);
       }
     }
   }
 
-  if (auto v = GetFlag(cmd, "kuromium-platform", "uxr-platform")) {
-    CopyField(p.navigator_platform, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-platform", "uxr-ua-platform")) {
-    CopyField(p.ua_platform, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-platform-version", "uxr-ua-platform-version")) {
-    CopyField(p.ua_platform_version, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-arch", "uxr-ua-arch")) {
-    CopyField(p.ua_architecture, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-bitness", "uxr-ua-bitness")) {
-    CopyField(p.ua_bitness, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-brand", "uxr-ua-brand")) {
-    CopyField(p.ua_brand, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-os", "uxr-ua-os")) {
-    CopyField(p.ua_string,
-              std::string("Mozilla/5.0 (") + *v +
-                  ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
-                  std::string(p.UaMajorVersion()) + ".0.0.0 Safari/537.36");
-  }
-  if (auto v = GetFlag(cmd, "kuromium-ua-string")) {
-    CopyField(p.ua_string, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-hw-concurrency", "uxr-hw-concurrency")) {
-    unsigned n = 0;
-    if (base::StringToUint(*v, &n) && n >= 2 && n <= 64) {
-      p.hardware_concurrency = n;
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-device-memory", "uxr-device-memory")) {
-    double mem = 0;
-    if (base::StringToDouble(*v, &mem) && mem >= 0.5 && mem <= 64.0) {
-      p.device_memory = static_cast<float>(std::min(mem, 8.0));
-      p.js_heap_size_limit = DeriveJsHeapLimitForMemory(p.device_memory);
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-gpu-profile")) {
-    unsigned id = 0;
-    if (base::StringToUint(*v, &id)) {
-      ApplyGpuProfileToPersona(&p, id);
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webgl-vendor", "uxr-webgl-vendor")) {
-    CopyField(p.webgl_vendor, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webgl-renderer", "uxr-webgl-renderer")) {
-    CopyField(p.webgl_renderer, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webgpu-vendor", "uxr-webgpu-vendor")) {
-    CopyField(p.webgpu_vendor, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webgpu-architecture", "uxr-webgpu-architecture")) {
-    CopyField(p.webgpu_architecture, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webgpu-description", "uxr-webgpu-description")) {
-    CopyField(p.webgpu_description, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-canvas-seed", "uxr-canvas-seed")) {
-    uint64_t s = 0;
-    if (base::StringToUint64(*v, &s)) p.canvas_seed = s;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-audio-seed", "uxr-audio-seed")) {
-    uint64_t s = 0;
-    if (base::StringToUint64(*v, &s)) {
-      p.audio_seed = s;
-      p.audio_noise_enabled = (s != 0) ? 1 : 0;
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-audio-noise")) {
-    std::string lower = base::ToLowerASCII(*v);
-    p.audio_noise_enabled = (lower == "on" || lower == "1" || lower == "true") ? 1 : 0;
-    p.audio_seed = p.audio_noise_enabled ? Mix64(p.seed ^ 0x41554449ULL) : 0ULL;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-rects-noise")) {
-    std::string lower = base::ToLowerASCII(*v);
-    p.rects_noise_enabled = (lower == "on" || lower == "1" || lower == "true") ? 1 : 0;
-    p.rects_seed = p.rects_noise_enabled ? Mix64(p.seed ^ 0x52454354ULL) : 0ULL;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-timezone", "uxr-timezone")) {
-    CopyField(p.timezone, *v);
-  }
-  if (auto v = GetFlag(cmd, "kuromium-languages", "uxr-languages")) {
-    CopyField(p.languages, *v);
-    CopyField(p.accept_language, BuildAcceptLanguageHeader(*v));
-    CopyField(p.keyboard_layout, DeriveKeyboardLayoutFromLanguages(*v));
-  }
-  if (auto v = GetFlag(cmd, "kuromium-keyboard-layout")) {
-    CopyField(p.keyboard_layout, base::ToLowerASCII(*v));
-  }
-  if (auto v = GetFlag(cmd, "kuromium-color-scheme", "uxr-color-scheme")) {
-    std::string lower = base::ToLowerASCII(*v);
-    p.prefers_dark_mode = (lower == "dark") ? 1 : 0;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-screen-width", "uxr-screen-width")) {
-    int w = 0;
-    if (base::StringToInt(*v, &w) && w >= 640 && w <= 7680) {
-      p.screen_width = w;
-      p.avail_width = w;
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-screen-height", "uxr-screen-height")) {
-    int h = 0;
-    if (base::StringToInt(*v, &h) && h >= 480 && h <= 4320) {
-      p.screen_height = h;
-      p.avail_height = (p.OsFamily() == "macOS") ? (h - 82) : (h - 40);
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-dpr")) {
-    double dpr = 0;
-    if (base::StringToDouble(*v, &dpr) && dpr >= 0.5 && dpr <= 4.0) {
-      p.device_pixel_ratio = static_cast<float>(dpr);
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-network-rtt")) {
-    unsigned rtt = 0;
-    if (base::StringToUint(*v, &rtt) && rtt <= 2000) p.network_rtt_ms = rtt;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-network-downlink")) {
-    double dl = 0;
-    if (base::StringToDouble(*v, &dl) && dl > 0.0 && dl <= 100.0) {
-      p.network_downlink_mbps = static_cast<float>(dl);
-    }
-  }
-  if (auto v = GetFlag(cmd, "kuromium-webrtc-policy", "uxr-webrtc-policy")) {
-    CopyField(p.webrtc_policy, *v);
-  }
   if (auto v = GetFlag(cmd, "kuromium-webrtc-ip", "fingerprint-webrtc-ip")) {
     CopyField(p.webrtc_public_ip, *v);
   }
-  if (cmd.HasSwitch("kuromium-ipv4-only")) {
-    p.ipv4_only = 1;
+  const auto policy_flag =
+      GetFlag(cmd, "kuromium-webrtc-policy", "uxr-webrtc-policy");
+  if (policy_flag) {
+    CopyField(p.webrtc_policy, *policy_flag);
   }
-  if (cmd.HasSwitch("kuromium-socks5-udp")) {
-    p.socks5_udp = 1;
-  }
-  if (auto v = GetFlag(cmd, "kuromium-noise-mode")) {
-    std::string mode = base::ToLowerASCII(*v);
-    if (mode == "off" || mode == "none" || mode == "stock" || mode == "stock-parity") {
-      p.noise_enabled = 0;
-      p.canvas_seed = 0;
-      p.audio_seed = 0;
-      p.webgl_seed = 0;
-      p.rects_seed = 0;
-    } else if (mode == "deterministic") {
-      p.noise_enabled = 1;
-      p.canvas_seed = Mix64(p.seed ^ 0x43414E56ULL);
-      p.webgl_seed = Mix64(p.seed ^ 0x57474C32ULL);
-    }
-  }
+  DeriveWebrtcPolicy(&p, policy_flag.has_value());
   if (auto v = GetFlag(cmd, "kuromium-geo")) {
-    size_t c1 = v->find(',');
-    if (c1 != std::string::npos) {
-      size_t c2 = v->find(',', c1 + 1);
-      double lat = 0.0, lon = 0.0, acc = 50.0;
-      std::string s_lat = v->substr(0, c1);
-      std::string s_lon = (c2 == std::string::npos) ? v->substr(c1 + 1)
-                                                    : v->substr(c1 + 1, c2 - c1 - 1);
-      if (base::StringToDouble(s_lat, &lat) && base::StringToDouble(s_lon, &lon) &&
-          lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0) {
-        if (c2 != std::string::npos) {
-          double parsed_acc = 50.0;
-          if (base::StringToDouble(v->substr(c2 + 1), &parsed_acc) && parsed_acc > 0.0) {
-            acc = parsed_acc;
-          }
-        }
-        p.geo_enabled = 1;
-        p.geo_latitude = lat;
-        p.geo_longitude = lon;
-        p.geo_accuracy = acc;
-      }
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= v->size()) {
+      size_t c = v->find(',', start);
+      parts.push_back(v->substr(
+          start, c == std::string::npos ? std::string::npos : c - start));
+      if (c == std::string::npos) break;
+      start = c + 1;
+    }
+    double lat = 0, lon = 0, acc = 50.0;
+    if (parts.size() >= 2 && base::StringToDouble(parts[0], &lat) &&
+        base::StringToDouble(parts[1], &lon) && std::fabs(lat) <= 90 &&
+        std::fabs(lon) <= 180) {
+      if (parts.size() >= 3) base::StringToDouble(parts[2], &acc);
+      p.geo_enabled = 1;
+      p.geo_latitude = lat;
+      p.geo_longitude = lon;
+      p.geo_accuracy = acc > 0 ? acc : 50.0;
     }
   }
 
+  // Rewrite when missing or stale (schema/catalog version change, index
+  // re-resolved after a catalog update, explicit root overrides).
+  if (!roots_file.empty()) {
+    const std::string roots = SerializePersonaRoots(p);
+    std::string current;
+    if (!base::ReadFileToString(roots_file, &current) || current != roots) {
+      base::WriteFile(roots_file, roots);
+    }
+  }
   return p;
 }
 
+std::string SerializePersonaRoots(const KuromiumPersona& p) {
+  base::DictValue d;
+  d.Set("schemaVersion", static_cast<int>(KuromiumPersona::kSchemaVersion));
+  d.Set("catalogVersion", static_cast<int>(p.catalog_version));
+  d.Set("seed", base::NumberToString(p.seed));
+  d.Set("os", std::string(p.OsFamily()));
+  d.Set("catalogIndex", p.catalog_index);
+  d.Set("webglRenderer", std::string(p.WebglRenderer()));
+  d.Set("devicePixelRatio", static_cast<double>(p.device_pixel_ratio));
+  d.Set("hardwareConcurrency", static_cast<int>(p.hardware_concurrency));
+  d.Set("screenWidth", p.screen_width);
+  std::string out;
+  base::JSONWriter::WriteWithOptions(d, base::JSONWriter::OPTIONS_PRETTY_PRINT,
+                                     &out);
+  return out;
+}
+
 bool ParsePersonaJsonOverrides(std::string_view json_str,
-                               KuromiumPersona* persona) {
-  auto parsed = base::JSONReader::ReadDict(
-      json_str, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
+                               KuromiumPersona* persona,
+                               std::vector<std::string>* rejected_keys) {
+  auto parsed = base::JSONReader::ReadDict(json_str,
+                                           base::JSON_PARSE_CHROMIUM_EXTENSIONS);
   if (!parsed.has_value()) {
     return false;
   }
   const auto& d = *parsed;
+  // Root variables only. Everything else is derived and must
+  // come from SamplePersona(); trying to set it is an error, not a no-op.
+  static constexpr std::string_view kRootKeys[] = {
+      "scope", "seed", "os", "languages", "uiLocale", "timezone",
+      "keyboardLayout", "prefersDarkMode", "colorScheme", "geoLatitude",
+      "geoLongitude", "geoAccuracy", "geoEnabled", "webrtcPolicy",
+      "webrtcPublicIp", "ipv4Only", "proxied", "noiseMode",
+      "audioNoiseEnabled", "rectsNoiseEnabled", "hardwareGpuMode",
+      "devicePixelRatio", "deviceClass", "catalogIndex", "officeFonts",
+      "windowsHello", "hasWebcam", "bluetoothAvailable",
+  };
+  std::vector<std::string> bad;
+  for (const auto kv : d) {
+    if (std::find(std::begin(kRootKeys), std::end(kRootKeys), kv.first) ==
+        std::end(kRootKeys)) {
+      bad.push_back(kv.first);
+    }
+  }
+  if (const std::string* os = d.FindString("os");
+      os && !OsSupportedOnHost(CanonicalOs(*os))) {
+    bad.push_back("os=macOS (needs an arm64 host)");
+  }
+  if (auto idx = d.FindInt("catalogIndex")) {
+    const int n = static_cast<int>(std::size(kWindowsDeviceCatalog));
+    const bool hw = d.FindBool("hardwareGpuMode").value_or(
+        persona->hardware_gpu_mode != 0);
+    if (*idx < 0 || *idx >= n) {
+      bad.push_back("catalogIndex (out of range)");
+    } else if (!hw && !EntryAllowedInSwiftShader(kWindowsDeviceCatalog[*idx])) {
+      bad.push_back(
+          "catalogIndex (CPU rendering only allows Intel iGPU entries)");
+    }
+  }
+  if (!bad.empty()) {
+    if (rejected_keys) *rejected_keys = bad;
+    return false;
+  }
 
-  if (auto seed_val = d.FindDouble("seed")) {
-    ReseedPersona(persona, static_cast<uint64_t>(*seed_val));
+  KuromiumPersona p = *persona;
+  bool resample = false;
+  SampleConstraints c;
+  c.os = std::string(p.OsFamily());
+  c.device_pixel_ratio = p.device_pixel_ratio;
+  c.catalog_index = p.catalog_index;
+  if (const std::string* s = d.FindString("seed")) {
+    uint64_t v = 0;
+    if (base::StringToUint64(*s, &v) && v) {
+      p.seed = v;
+      resample = true;
+      c.catalog_index = -1;
+    }
+  } else if (auto v = d.FindDouble("seed")) {
+    p.seed = static_cast<uint64_t>(*v);
+    resample = true;
+    c.catalog_index = -1;
   }
   if (const std::string* os = d.FindString("os")) {
-    ApplyOsPresetToPersona(persona, *os, persona->seed);
-  }
-  if (const std::string* ua = d.FindString("uaString")) {
-    CopyField(persona->ua_string, *ua);
-  }
-  if (const std::string* plat = d.FindString("navigatorPlatform")) {
-    CopyField(persona->navigator_platform, *plat);
-  }
-  if (const std::string* ua_plat = d.FindString("uaPlatform")) {
-    CopyField(persona->ua_platform, *ua_plat);
-  }
-  if (const std::string* ua_pv = d.FindString("uaPlatformVersion")) {
-    CopyField(persona->ua_platform_version, *ua_pv);
-  }
-  if (const std::string* ua_arch = d.FindString("uaArchitecture")) {
-    // Enforce host-architecture consistency (GAP-D06).
-    const bool is_arm_host = (HostArchString() == "arm64");
-    if ((is_arm_host && *ua_arch == "arm") || (!is_arm_host && *ua_arch == "x86")) {
-      CopyField(persona->ua_architecture, *ua_arch);
-    }
-  }
-  if (auto cores = d.FindInt("hardwareConcurrency")) {
-    if (*cores >= 2 && *cores <= 64) {
-      persona->hardware_concurrency = static_cast<uint32_t>(*cores);
-    }
-  }
-  if (auto mem = d.FindDouble("deviceMemory")) {
-    if (*mem >= 0.5 && *mem <= 64.0) {
-      persona->device_memory = static_cast<float>(std::min(*mem, 8.0));
-      persona->js_heap_size_limit = DeriveJsHeapLimitForMemory(persona->device_memory);
-    }
-  }
-  if (auto heap = d.FindDouble("jsHeapSizeLimit")) {
-    if (*heap >= 256e6 && *heap <= 8589934592.0) {
-      persona->js_heap_size_limit = static_cast<uint64_t>(*heap);
-    }
-  }
-  if (auto gpu_id = d.FindInt("gpuProfileId")) {
-    ApplyGpuProfileToPersona(persona, static_cast<uint32_t>(*gpu_id));
-  }
-  if (const std::string* v = d.FindString("webglVendor")) {
-    CopyField(persona->webgl_vendor, *v);
-  }
-  if (const std::string* v = d.FindString("webglRenderer")) {
-    CopyField(persona->webgl_renderer, *v);
-  }
-  if (const std::string* v = d.FindString("webgpuVendor")) {
-    CopyField(persona->webgpu_vendor, *v);
-  }
-  if (const std::string* v = d.FindString("webgpuArchitecture")) {
-    CopyField(persona->webgpu_architecture, *v);
-  }
-  if (const std::string* v = d.FindString("webgpuDevice")) {
-    CopyField(persona->webgpu_device, *v);
-  }
-  if (const std::string* v = d.FindString("webgpuDescription")) {
-    CopyField(persona->webgpu_description, *v);
-  }
-  if (auto v = d.FindInt("webgpuSubgroupMinSize")) {
-    if (*v >= 4 && *v <= 64) persona->webgpu_subgroup_min_size = static_cast<uint32_t>(*v);
-  }
-  if (auto v = d.FindInt("webgpuSubgroupMaxSize")) {
-    if (*v >= 4 && *v <= 128) persona->webgpu_subgroup_max_size = static_cast<uint32_t>(*v);
-  }
-  if (const std::string* v = d.FindString("timezone")) {
-    CopyField(persona->timezone, *v);
-  }
-  if (const std::string* v = d.FindString("languages")) {
-    CopyField(persona->languages, *v);
-    CopyField(persona->accept_language, BuildAcceptLanguageHeader(*v));
-    CopyField(persona->keyboard_layout, DeriveKeyboardLayoutFromLanguages(*v));
-  }
-  if (const std::string* v = d.FindString("keyboardLayout")) {
-    CopyField(persona->keyboard_layout, base::ToLowerASCII(*v));
-  }
-  if (auto w = d.FindInt("screenWidth")) {
-    if (*w >= 640 && *w <= 7680) {
-      persona->screen_width = *w;
-      persona->avail_width = *w;
-    }
-  }
-  if (auto h = d.FindInt("screenHeight")) {
-    if (*h >= 480 && *h <= 4320) {
-      persona->screen_height = *h;
-      persona->avail_height =
-          (persona->OsFamily() == "macOS") ? (*h - 82) : (*h - 40);
-    }
-  }
-  if (auto aw = d.FindInt("availWidth")) {
-    if (*aw >= 640 && *aw <= persona->screen_width) persona->avail_width = *aw;
-  }
-  if (auto ah = d.FindInt("availHeight")) {
-    if (*ah >= 400 && *ah <= persona->screen_height) persona->avail_height = *ah;
-  }
-  if (auto at = d.FindInt("availTop")) {
-    if (*at >= 0 && *at <= 120) persona->avail_top = *at;
-  }
-  if (auto dpr = d.FindDouble("devicePixelRatio")) {
-    if (*dpr >= 0.5 && *dpr <= 4.0) {
-      persona->device_pixel_ratio = static_cast<float>(*dpr);
-    }
-  }
-  if (auto owd = d.FindInt("outerWidthDelta")) {
-    if (*owd >= 0 && *owd <= 64) persona->outer_width_delta = *owd;
-  }
-  if (auto ohd = d.FindInt("outerHeightDelta")) {
-    if (*ohd >= 40 && *ohd <= 200) persona->outer_height_delta = *ohd;
-  }
-  if (auto sx = d.FindInt("windowScreenX")) {
-    if (*sx >= 0 && *sx <= 4096) persona->window_screen_x = *sx;
-  }
-  if (auto sy = d.FindInt("windowScreenY")) {
-    if (*sy >= 0 && *sy <= 2160) persona->window_screen_y = *sy;
-  }
-  if (auto sb = d.FindInt("scrollbarWidth")) {
-    if (*sb >= 0 && *sb <= 24) persona->scrollbar_width = *sb;
-  }
-  if (const std::string* cg = d.FindString("colorGamut")) {
-    CopyField(persona->color_gamut, base::ToLowerASCII(*cg));
-  }
-  if (auto dark = d.FindBool("prefersDarkMode")) {
-    persona->prefers_dark_mode = *dark ? 1 : 0;
-  }
-  if (const std::string* v = d.FindString("webrtcPolicy")) {
-    CopyField(persona->webrtc_policy, *v);
-  }
-  if (const std::string* v = d.FindString("webrtcPublicIp")) {
-    CopyField(persona->webrtc_public_ip, *v);
-  }
-  if (auto v = d.FindBool("ipv4Only")) {
-    persona->ipv4_only = *v ? 1 : 0;
+    c.os = CanonicalOs(*os);
+    c.catalog_index = -1;
+    resample = true;
   }
   if (auto v = d.FindBool("hardwareGpuMode")) {
-    persona->hardware_gpu_mode = *v ? 1 : 0;
-    if (persona->hardware_gpu_mode) {
-      persona->canvas_seed = 0;
-      persona->webgl_seed = 0;
-    }
+    p.hardware_gpu_mode = *v ? 1 : 0;
+    c.catalog_index = -1;
+    resample = true;
   }
-  if (auto v = d.FindBool("audioNoiseEnabled")) {
-    persona->audio_noise_enabled = *v ? 1 : 0;
-    persona->audio_seed = *v ? Mix64(persona->seed ^ 0x41554449ULL) : 0ULL;
+  if (auto v = d.FindDouble("devicePixelRatio")) {
+    c.device_pixel_ratio = static_cast<float>(*v);
+    c.catalog_index = -1;
+    resample = true;
   }
-  if (auto v = d.FindBool("rectsNoiseEnabled")) {
-    persona->rects_noise_enabled = *v ? 1 : 0;
-    persona->rects_seed = *v ? Mix64(persona->seed ^ 0x52454354ULL) : 0ULL;
+  if (const std::string* v = d.FindString("deviceClass")) {
+    c.device_class = (*v == "laptop") ? 1 : 0;
+    c.catalog_index = -1;
+    resample = true;
   }
-  if (const std::string* mode = d.FindString("noiseMode")) {
-    std::string lower = base::ToLowerASCII(*mode);
-    if (lower == "off" || lower == "none" || lower == "stock" || lower == "stock-parity") {
-      persona->noise_enabled = 0;
-      persona->canvas_seed = 0;
-      persona->audio_seed = 0;
-      persona->webgl_seed = 0;
-      persona->rects_seed = 0;
-    } else {
-      persona->noise_enabled = 1;
-      persona->canvas_seed = Mix64(persona->seed ^ 0x43414E56ULL);
-      persona->webgl_seed = Mix64(persona->seed ^ 0x57474C32ULL);
-    }
+  if (auto v = d.FindInt("catalogIndex")) {
+    c.catalog_index = *v;
+    resample = true;
   }
-  if (auto rtt = d.FindInt("networkRttMs")) {
-    if (*rtt >= 0 && *rtt <= 2000) persona->network_rtt_ms = static_cast<uint32_t>(*rtt);
+  if (const std::string* v = d.FindString("noiseMode")) {
+    std::string lower = base::ToLowerASCII(*v);
+    p.noise_enabled = (lower == "off" || lower == "none" || lower == "stock" ||
+                       lower == "stock-parity")
+                          ? 0
+                          : 1;
   }
-  if (auto dl = d.FindDouble("networkDownlinkMbps")) {
-    if (*dl > 0.0 && *dl <= 100.0) persona->network_downlink_mbps = static_cast<float>(*dl);
+  if (auto v = d.FindBool("audioNoiseEnabled")) p.audio_noise_enabled = *v;
+  if (auto v = d.FindBool("rectsNoiseEnabled")) p.rects_noise_enabled = *v;
+  if (const std::string* v = d.FindString("languages")) {
+    CopyField(p.languages, *v);
+    CopyField(p.ui_locale, "");
+    CopyField(p.keyboard_layout, "");
   }
-  if (const std::string* ect = d.FindString("networkEffectiveType")) {
-    CopyField(persona->network_effective_type, *ect);
+  if (const std::string* v = d.FindString("uiLocale")) CopyField(p.ui_locale, *v);
+  if (const std::string* v = d.FindString("keyboardLayout")) {
+    CopyField(p.keyboard_layout, base::ToLowerASCII(*v));
   }
-  if (auto ch = d.FindBool("batteryCharging")) {
-    persona->battery_charging = *ch ? 1 : 0;
+  if (const std::string* v = d.FindString("timezone")) CopyField(p.timezone, *v);
+
+  // Software roots must survive a resample when given explicitly.
+  RootFlags flags;
+  if (auto v = d.FindBool("prefersDarkMode")) flags.dark = *v;
+  if (const std::string* v = d.FindString("colorScheme")) flags.dark = (*v == "dark");
+  if (auto v = d.FindBool("officeFonts")) flags.office = *v;
+  if (auto v = d.FindBool("windowsHello")) flags.hello = *v;
+  if (auto v = d.FindBool("hasWebcam")) flags.webcam = *v;
+  if (auto v = d.FindBool("bluetoothAvailable")) flags.bluetooth = *v;
+
+  if (resample) {
+    SamplePersona(&p, c);
+  } else {
+    ApplyNoiseSeeds(&p);
+    DeriveLocaleFields(&p);
   }
-  if (auto lvl = d.FindDouble("batteryLevel")) {
-    if (*lvl >= 0.0 && *lvl <= 1.0) persona->battery_level = static_cast<float>(*lvl);
+  ApplyRootFlags(&p, flags);
+
+  if (auto v = d.FindDouble("geoLatitude")) {
+    p.geo_latitude = *v;
+    p.geo_enabled = 1;
   }
-  if (auto lat = d.FindDouble("geoLatitude")) {
-    persona->geo_latitude = *lat;
-    persona->geo_enabled = 1;
+  if (auto v = d.FindDouble("geoLongitude")) {
+    p.geo_longitude = *v;
+    p.geo_enabled = 1;
   }
-  if (auto lon = d.FindDouble("geoLongitude")) {
-    persona->geo_longitude = *lon;
-    persona->geo_enabled = 1;
+  if (auto v = d.FindDouble("geoAccuracy")) {
+    if (*v > 0.0) p.geo_accuracy = *v;
   }
-  if (auto acc = d.FindDouble("geoAccuracy")) {
-    if (*acc > 0.0) persona->geo_accuracy = *acc;
+  if (auto v = d.FindBool("geoEnabled")) p.geo_enabled = *v ? 1 : 0;
+  if (auto v = d.FindBool("ipv4Only")) p.ipv4_only = *v ? 1 : 0;
+  if (const std::string* v = d.FindString("webrtcPublicIp")) {
+    CopyField(p.webrtc_public_ip, *v);
   }
-  if (auto geo_en = d.FindBool("geoEnabled")) {
-    persona->geo_enabled = *geo_en ? 1 : 0;
+  bool explicit_policy = false;
+  if (const std::string* v = d.FindString("webrtcPolicy")) {
+    CopyField(p.webrtc_policy, *v);
+    explicit_policy = true;
   }
-  if (auto lat = d.FindDouble("audioOutputLatency")) {
-    if (*lat >= 0.0) persona->audio_output_latency = *lat;
+  if (auto v = d.FindBool("proxied")) {
+    p.proxied = *v ? 1 : 0;
+    DeriveWebrtcPolicy(&p, explicit_policy);
   }
-  if (auto ch = d.FindInt("audioMaxChannelCount")) {
-    if (*ch >= 1 && *ch <= 8) persona->audio_max_channel_count = static_cast<uint32_t>(*ch);
-  }
+  *persona = p;
   return true;
 }
 

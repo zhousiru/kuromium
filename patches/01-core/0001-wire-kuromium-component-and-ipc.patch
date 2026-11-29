@@ -1,21 +1,21 @@
-From 5ee31c53963ae418874f6aac58949afcdb659235 Mon Sep 17 00:00:00 2001
+From 5f2042501b46e5c3f64e049c6c76eecc728b00a2 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 18:52:06 +0800
 Subject: [PATCH] Wire components/kuromium GN deps, memfd IPC, and CLI scrubber
 
 ---
- chrome/BUILD.gn                                       |  1 +
- chrome/app/chrome_main_delegate.cc                    |  4 ++++
- chrome/browser/BUILD.gn                               |  2 ++
- chrome/browser/chrome_content_browser_client.cc       | 11 +++++++++++
- components/embedder_support/BUILD.gn                  |  1 +
- .../browser/renderer_host/render_process_host_impl.cc |  1 -
- third_party/blink/renderer/core/BUILD.gn              |  1 +
- third_party/blink/renderer/modules/BUILD.gn           |  1 +
- 8 files changed, 21 insertions(+), 1 deletion(-)
+ chrome/BUILD.gn                               |  1 +
+ chrome/app/chrome_main_delegate.cc            |  4 ++
+ chrome/browser/BUILD.gn                       |  2 +
+ .../browser/chrome_content_browser_client.cc  | 42 +++++++++++++++++++
+ components/embedder_support/BUILD.gn          |  1 +
+ .../renderer_host/render_process_host_impl.cc |  1 -
+ third_party/blink/renderer/core/BUILD.gn      |  1 +
+ third_party/blink/renderer/modules/BUILD.gn   |  1 +
+ 8 files changed, 52 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 06bfcf5a90..ef4693229e 100644
+index 06bfcf5a90..abd9f66af0 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -313,6 +313,7 @@ if (!is_android && !is_mac) {
@@ -27,7 +27,7 @@ index 06bfcf5a90..ef4693229e 100644
          # For the sampling profiler.
          "//chrome/common/profiler",
 diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
-index 33a3b3844a..072fb43a9d 100644
+index 33a3b3844a..a373f46996 100644
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
 @@ -3,6 +3,7 @@
@@ -49,7 +49,7 @@ index 33a3b3844a..072fb43a9d 100644
    if (is_browser) {
      CHECK(!command_line.HasSwitch(switches::kChildModuleVersion));
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index f0f529901a..5699a0ebf8 100644
+index f0f529901a..4033142f02 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -306,6 +306,7 @@ source_set("chrome_content_browser_client") {
@@ -69,18 +69,19 @@ index f0f529901a..5699a0ebf8 100644
      "//components/enterprise/connectors:mojom",
      "//components/enterprise/data_controls/content/browser",
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba..b78b7458da 100644
+index 565bd580ba..d45cfa8920 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,8 @@
  // found in the LICENSE file.
  
  #include "chrome/browser/chrome_content_browser_client.h"
 +#include "components/kuromium/shared_state.h"
++#include "components/kuromium/windows_catalog.h"
  
  #include <algorithm>
  #include <iterator>
-@@ -1878,6 +1879,8 @@ bool ChromeContentBrowserClient::AllowGpuLaunchRetryOnIOThread() {
+@@ -1878,6 +1880,8 @@ bool ChromeContentBrowserClient::AllowGpuLaunchRetryOnIOThread() {
  
  void ChromeContentBrowserClient::RenderProcessWillLaunch(
      content::RenderProcessHost* host) {
@@ -89,7 +90,7 @@ index 565bd580ba..b78b7458da 100644
    Profile* profile = Profile::FromBrowserContext(host->GetBrowserContext());
  
    WebRtcLoggingController::AttachToRenderProcessHost(host);
-@@ -3377,6 +3380,10 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
+@@ -3377,6 +3381,10 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
  
  std::string ChromeContentBrowserClient::GetAcceptLangs(
      content::BrowserContext* context) {
@@ -100,7 +101,44 @@ index 565bd580ba..b78b7458da 100644
    Profile* profile = Profile::FromBrowserContext(context);
    return profile->GetPrefs()->GetString(language::prefs::kAcceptLanguages);
  }
-@@ -5403,6 +5410,10 @@ void ChromeContentBrowserClient::GetAdditionalMappedFilesForChildProcess(
+@@ -5066,6 +5074,36 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+     parts->OverrideWebPreferences(web_contents, main_frame_site, web_prefs);
+   }
+ 
++  {
++    // generic families per script exactly as Windows Chrome
++    // (locale_settings_win.grd + prefs_tab_helper "first available").
++    const auto kpersona =
++        kuromium::GetContextPersona(web_contents->GetBrowserContext());
++    if (kpersona.IsWindows()) {
++      for (const auto& d : kuromium::WindowsGenericFontDefaults(kpersona)) {
++        blink::web_pref::ScriptFontFamilyMap* map = nullptr;
++        if (d.generic == "standard") {
++          map = &web_prefs->standard_font_family_map;
++        } else if (d.generic == "fixed") {
++          map = &web_prefs->fixed_font_family_map;
++        } else if (d.generic == "serif") {
++          map = &web_prefs->serif_font_family_map;
++        } else if (d.generic == "sansserif") {
++          map = &web_prefs->sans_serif_font_family_map;
++        } else if (d.generic == "cursive") {
++          map = &web_prefs->cursive_font_family_map;
++        } else if (d.generic == "fantasy") {
++          map = &web_prefs->fantasy_font_family_map;
++        } else if (d.generic == "math") {
++          map = &web_prefs->math_font_family_map;
++        }
++        if (map) {
++          (*map)[d.script] = base::UTF8ToUTF16(d.family);
++        }
++      }
++    }
++  }
++
+   web_prefs->prefers_default_scrollbar_styles =
+       prefs->GetBoolean(prefs::kPrefersDefaultScrollbarStyles);
+ 
+@@ -5403,6 +5441,10 @@ void ChromeContentBrowserClient::GetAdditionalMappedFilesForChildProcess(
    if (crash_signal_fd >= 0) {
      mappings->Share(kCrashDumpSignal, crash_signal_fd);
    }
@@ -112,7 +150,7 @@ index 565bd580ba..b78b7458da 100644
          // BUILDFLAG(IS_CHROMEOS)
  }
 diff --git a/components/embedder_support/BUILD.gn b/components/embedder_support/BUILD.gn
-index 4fcfc8913e..e194085fda 100644
+index 4fcfc8913e..120a3ddd09 100644
 --- a/components/embedder_support/BUILD.gn
 +++ b/components/embedder_support/BUILD.gn
 @@ -58,6 +58,7 @@ static_library("user_agent") {
@@ -136,7 +174,7 @@ index 232d1c239d..c4ae7407ef 100644
        switches::kEnableExperimentalWebPlatformFeatures,
        switches::kEnableBlinkTestFeatures,
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index a96e9c9df2..00d7a6987a 100644
+index a96e9c9df2..0602e6b8d3 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -411,6 +411,7 @@ component("core") {
@@ -148,7 +186,7 @@ index a96e9c9df2..00d7a6987a 100644
      "//components/performance_manager/public/mojom:mojom_blink",
      "//components/shared_highlighting/core/common",
 diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
-index 9b0b898bde..629942f242 100644
+index 9b0b898bde..4bc2c1d097 100644
 --- a/third_party/blink/renderer/modules/BUILD.gn
 +++ b/third_party/blink/renderer/modules/BUILD.gn
 @@ -207,6 +207,7 @@ component("modules") {

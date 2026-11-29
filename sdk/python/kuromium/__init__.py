@@ -5,8 +5,6 @@ from .cdp import (
     KuromiumCDP,
     get_persona,
     get_persona_async,
-    on_restore,
-    on_restore_async,
     set_persona,
     set_persona_async,
 )
@@ -54,8 +52,6 @@ __all__ = [
     "get_persona_async",
     "set_persona",
     "set_persona_async",
-    "on_restore",
-    "on_restore_async",
     "KuromiumServer",
     "PersonaProfile",
     "generate_browserforge_persona",

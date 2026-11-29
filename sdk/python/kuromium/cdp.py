@@ -1,21 +1,17 @@
-"""Kuromium engine-level CDP persona & snapshot-restore helpers."""
+"""Kuromium engine-level CDP persona helpers.
+
+A persona is fixed for the lifetime of a BrowserContext once it has navigated.
+`set_persona` only succeeds on a fresh context (before its first navigation) and
+only accepts root variables; to switch identity, create a new context. Derived
+values (UA, GPU, screen, cores, ...) are always re-derived by the browser's
+single sampler.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
-
-def _on_restore_params(
-    seed: int | str | None = None,
-    scope: str | None = None,
-    overrides: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    params: dict[str, Any] = dict(overrides or {})
-    if seed is not None:
-        params["seed"] = str(seed) if isinstance(seed, int) else seed
-    if scope:
-        params["scope"] = scope
-    return params
+from .fingerprint import validate_root_overrides
 
 
 def get_persona(cdp_session: Any, *, scope: str | None = None) -> dict[str, Any]:
@@ -25,19 +21,8 @@ def get_persona(cdp_session: Any, *, scope: str | None = None) -> dict[str, Any]
 
 
 def set_persona(cdp_session: Any, **overrides: Any) -> dict[str, Any]:
-    """Atomically update the active BrowserContext Persona via shared memory (no restart)."""
-    return cdp_session.send("Kuromium.setPersona", overrides)
-
-
-def on_restore(
-    cdp_session: Any,
-    *,
-    seed: int | str | None = None,
-    scope: str | None = None,
-    **overrides: Any,
-) -> dict[str, Any]:
-    """Live re-seed after VM/container snapshot restore (Fortress on_restore parity)."""
-    return cdp_session.send("Kuromium.onRestore", _on_restore_params(seed, scope, overrides))
+    """Set root variables of a fresh (not yet navigated) BrowserContext's persona."""
+    return cdp_session.send("Kuromium.setPersona", validate_root_overrides(overrides))
 
 
 async def get_persona_async(cdp_session: Any, *, scope: str | None = None) -> dict[str, Any]:
@@ -48,18 +33,7 @@ async def get_persona_async(cdp_session: Any, *, scope: str | None = None) -> di
 
 async def set_persona_async(cdp_session: Any, **overrides: Any) -> dict[str, Any]:
     """Async counterpart of `set_persona`."""
-    return await cdp_session.send("Kuromium.setPersona", overrides)
-
-
-async def on_restore_async(
-    cdp_session: Any,
-    *,
-    seed: int | str | None = None,
-    scope: str | None = None,
-    **overrides: Any,
-) -> dict[str, Any]:
-    """Async counterpart of `on_restore`."""
-    return await cdp_session.send("Kuromium.onRestore", _on_restore_params(seed, scope, overrides))
+    return await cdp_session.send("Kuromium.setPersona", validate_root_overrides(overrides))
 
 
 class KuromiumCDP:
@@ -76,15 +50,6 @@ class KuromiumCDP:
 
     def set_persona(self, **overrides: Any) -> dict[str, Any]:
         return set_persona(self.cdp, **overrides)
-
-    def on_restore(
-        self,
-        *,
-        seed: int | str | None = None,
-        scope: str | None = None,
-        **overrides: Any,
-    ) -> dict[str, Any]:
-        return on_restore(self.cdp, seed=seed, scope=scope, **overrides)
 
 
 class AsyncKuromiumCDP:
@@ -108,12 +73,3 @@ class AsyncKuromiumCDP:
 
     async def set_persona(self, **overrides: Any) -> dict[str, Any]:
         return await set_persona_async(await self._ensure_cdp(), **overrides)
-
-    async def on_restore(
-        self,
-        *,
-        seed: int | str | None = None,
-        scope: str | None = None,
-        **overrides: Any,
-    ) -> dict[str, Any]:
-        return await on_restore_async(await self._ensure_cdp(), seed=seed, scope=scope, **overrides)

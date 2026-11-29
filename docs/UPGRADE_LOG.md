@@ -1,8 +1,10 @@
-# Kuromium Upgrade Log
+# Upstream Chromium Upgrade Log
+
+Maintainer audit log for each upstream Chromium bump, following [docs/UPGRADING_CHROMIUM.md](UPGRADING_CHROMIUM.md). Entries are reverse-chronological and record rebase notes, surface audit outcomes (`No Patch Needed`, `Adjusted`, `Watchlist`), follow-ups, and verification gates.
 
 ## 2026-11-29 — main back to Chromium 158.0.8127.88 (stable); 159 kept on `beta`
 
-- **Why** (RFC-0002 V1): Google versionhistory API on 2026-11-29 lists Windows *stable* as
+- **Why**: Google versionhistory API on 2026-11-29 lists Windows *stable* as
   `158.0.8127.x` and `159.0.8154.33` as *beta*. A Kuromium on 159 therefore presents itself as a
   beta-channel Chrome. Rewriting only the UA to 158 is not an option (159 web features would
   contradict the UA), so `main` follows stable and the 159 work lives on the `beta` branch.
@@ -13,9 +15,32 @@
 - **Branch flow**: fixes land on `main`; `beta` = `main` + the 159 bump, rebased after each `main` change.
   When 159 reaches stable, `main` fast-forwards to `beta`.
 
-# Upstream Chromium Upgrade Log
-
-Maintainer audit log for each upstream Chromium bump, following [docs/UPGRADING_CHROMIUM.md](UPGRADING_CHROMIUM.md). Entries are reverse-chronological and record rebase notes, surface audit outcomes (`No Patch Needed`, `Adjusted`, `Watchlist`), follow-ups, and verification gates.
+### Verification gate (0.3.0, unified device model on 158)
+- Status: **PASS** (2026-11-30, Linux x86_64 `--headless=new`, CPU SwiftShader).
+- **`release` build** (`out/release-m158`, official + ThinLTO + Chromium M158 PGO `chrome-linux-8127-…profdata`
+  + V8 `15.8.62.31` builtins PGO): `kuromium.py remote verify --profile release --include-live-tls
+  --include-widevine` **7 / 7 PASS** (playwright, m5_sdk, invariants, humanize, windows_coherence,
+  tls_h2, widevine with a user-provided CDM 4.10.3112.0 in incognito and persistent contexts).
+- **Baseline probes vs real Chrome 158 on Windows 11 en-US** (headful): system colors 0 diffs;
+  `<select>` / range / button computed styles identical; fonts real mode Latin 40 / 41 (Franklin
+  Gothic Medium file version), CJK 41 / 41, compat mode Latin 5 / 41 (accepted boundary); TLS
+  extension set and H2 SETTINGS identical; audio and keyboard identical; voice timeline `[]` → 19
+  Google voices → +OS voices 4 ms later (real: 4–9 ms); Finch state = the Windows-stable 100%
+  rollouts of the live seed (FencedFrames, Topics, Attribution off; libxml `parsererror` text).
+- **Public pages** (read-only): Sannysoft 57 / 57; Rebrowser Detector all green (viewport
+  1366×633 = persona work area minus browser chrome); CreepJS 0% headless · 0% stealth (25% like
+  headless from SwiftShader); tls.peet `ja4 = t13d1517h2_8daaf6152771_cb7bf5808d99`, `akamai_hash =
+  52d84b11737d980aef856699f885ca86`; BrowserLeaks WebRTC no leak. BrowserScan 85%: −10% IP vs local
+  time zone (bench ran without `geoip`), −5% "WebGL exception" (SwiftShader rendering, accepted).
+- **Release gate / pack**: stable-channel check OK (M158 = 99.5% of the newest Windows stable fraction
+  group; 159.0.8154.33 is a 0.5% early-stable rollout); font guard OK (76 faces); compat emoji font
+  without flags; `kuromium-158.0.8127.88-release-linux-x64.tar.zst` 179 MiB.
+- **Runtime image**: with `docker/seccomp-kuromium.json` Chrome runs sandboxed (renderer, GPU and
+  utility processes in their own user/PID namespaces, no `--no-sandbox`); without it the entrypoint
+  falls back to `--no-sandbox` with a warning. DevTools is published on `0.0.0.0:9222` by a socat
+  forwarder (Chrome binds loopback only).
+- **`beta`**: 159 patches re-exported against `159.0.8154.34` (all hooks applied cleanly in the 159
+  worktree); not compiled.
 
 ---
 

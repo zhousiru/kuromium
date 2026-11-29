@@ -567,7 +567,7 @@ def main() -> int:
     if not (results.get("rect") or {}).get("stable"):
         failures.append("ClientRects unstable")
 
-    # M3 assertions (RFC-0001 Wave 4: stock Chrome deterministic audio by default; opt-in noise distinct)
+    # M3 assertions
     aud = results.get("audio") or {}
     if not (aud.get("stable") and not aud.get("crossOriginDistinct")):
         failures.append(f"Default stock Audio determinism check failed (expected noise OFF by default): {aud!r}")
@@ -576,8 +576,9 @@ def main() -> int:
         failures.append(f"Opt-in --kuromium-audio-noise=on cross-origin distinction failed: {aud_opt!r}")
     if len(results.get("voices") or []) < 3:
         failures.append(f"Expected OS-authentic speechSynthesis voices, got {results.get('voices')!r}")
-    if len(results.get("mediaDevices") or []) < 3:
-        failures.append(f"Expected desktop mediaDevices, got {results.get('mediaDevices')!r}")
+    md = results.get("mediaDevices") or []
+    if "audioinput" not in md or "audiooutput" not in md:
+        failures.append(f"Expected desktop mediaDevices (mic + speakers; camera follows persona.hasWebcam), got {md!r}")
     sc = results.get("screenInfo") or {}
     taskbar_h = sc.get("height", 0) - sc.get("availHeight", 0)
     if not (32 <= taskbar_h <= 64):
@@ -610,8 +611,9 @@ def main() -> int:
     loc = results.get("localeCoherence") or {}
     if not str(loc.get("intlLocale", "")).startswith("ja"):
         failures.append(f"Intl locale did not match --kuromium-languages=ja-JP: {loc!r}")
-    if int(loc.get("storageQuota", 0)) <= 10737418240:
-        failures.append(f"Storage quota leaked 10GiB incognito cap: {loc!r}")
+    # real Chrome 158 reports the upstream static quota (kStaticStorageQuota).
+    if not 0 < int(loc.get("storageQuota", 0)) <= 10737418240 + 2**30:
+        failures.append(f"Storage quota should be the upstream static quota: {loc!r}")
     if int(loc.get("webkitTempQuota", 0)) != int(loc.get("storageQuota", 0)):
         failures.append(f"webkitTemporaryStorage quota mismatch: {loc!r}")
     al = str((results.get("httpHeaders") or {}).get("accept-language", ""))
@@ -621,7 +623,7 @@ def main() -> int:
     if abs(float(geo.get("lat", 0)) - 35.6762) > 0.01 or abs(float(geo.get("lon", 0)) - 139.6503) > 0.01:
         failures.append(f"Native C++ Geolocation spoof failed: {geo!r}")
 
-    # M4 assertions (RFC-0001 GAP-S01: zero LAN leak & zero fabricated srflx without STUN)
+    # M4 assertions
     if (results.get("webrtcDefault") or {}).get("lanIpLeaked"):
         failures.append(f"WebRTC default leaked LAN IP: {results.get('webrtcDefault')!r}")
     if (results.get("webrtcSpoofed") or {}).get("lanIpLeaked"):
