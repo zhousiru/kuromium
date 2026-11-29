@@ -68,7 +68,15 @@ Use these only where a trace is acceptable. To read the DOM, prefer `kuromium.hu
 isolated-world helpers (`inspectInIsolatedWorld` in the TS SDK, the `human/` module in Python).
 Kuromium does not rewrite these traces: how automation drives the page is the caller's choice.
 
-## 5. Tab lifecycle
+## 5. Checking it against real anti-bot systems
+
+`tests/bench_antibot.py` compares Kuromium with stock Playwright (negative control) and a real Chrome
+over CDP (positive control). Put all setups behind the same egress (`--proxy`) and point `--url` at a
+Cloudflare-fronted page you control; on an interactive challenge each setup clicks the checkbox once,
+as a visitor would. Never commit the URL, and do not run it against sites you do not own.
+reCAPTCHA demo scores are recorded for context only: they follow IP reputation.
+
+## 6. Tab lifecycle
 
 Playwright's lifecycle switches (no background throttling, no renderer backgrounding, no bfcache)
 are kept by default, because automation reliability depends on them. Pass

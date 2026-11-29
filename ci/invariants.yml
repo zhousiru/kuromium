@@ -193,6 +193,13 @@ invariants:
       Windows core fonts exist; optional fonts (Office / FOD) exist only per persona roots
       and only with a real file (real mode); fontconfig aliases and local() share one table.
 
+  - id: compat-cjk-renders
+    status: enforced
+    guard: tests/verify_windows_coherence.py::fonts
+    rule: >-
+      In compat font mode the Windows 11 base CJK families resolve to bundled Noto CJK, so CJK text
+      never renders as tofu (exact CJK metrics remain a compat-mode boundary).
+
   - id: finch-windows-stable-rollouts
     status: enforced
     guard: tests/verify_windows_coherence.py::finch

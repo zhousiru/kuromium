@@ -37,7 +37,9 @@ deliver is declared; partial Finch experiments and automation-hostile tweaks are
   display-language FOD, Windows per-script generic defaults, Windows script/emoji fallback
   (`font_fallback_win.cc` built for Linux), DirectWrite text metrics (`avgCharWidth` from `x`, subpixel
   positioning at any DSF, no Linux ascent/descent borrow), Windows FontSubstitutes. Compat mode has no
-  flag emoji, like Segoe UI Emoji (`scripts/strip_flag_emoji.py`).
+  flag emoji, like Segoe UI Emoji (`scripts/strip_flag_emoji.py`), and renders CJK: the Windows 11 base
+  CJK families (Yu Gothic, MS Gothic, Microsoft YaHei, SimSun, JhengHei, MingLiU-ExtB, Malgun Gothic and
+  their localized names) map to bundled Noto CJK (previously tofu; package +64 MiB).
 - **OS surfaces**: Windows `GetSysColor` system colors and UA sheet (no `linux.css`), `navigator.bluetooth`,
   display-language Narrator voices with Windows' timeline (`getVoices()` empty, then the 19 Google
   voices, then the OS voices a few ms later), Windows keyboard maps (US 48 keys incl. `IntlBackslash`),
@@ -62,6 +64,9 @@ deliver is declared; partial Finch experiments and automation-hostile tweaks are
 ### Added
 - `docs/DEPLOYMENT.md` (sandbox, CPU sizing, sticky egress, main-world traces of Playwright APIs).
 - `tests/verify_widevine.py` (`run_all.py --include-widevine`, user-provided CDM).
+- `tests/bench_antibot.py`: opt-in anti-bot benchmark on demo pages and on a Cloudflare-fronted page you
+  control (`--url`, local only), with stock-Playwright and real-Chrome controls and one human-like click
+  on an interactive challenge.
 
 ## [0.2.0] — 2026-11-29 (Chromium `159.0.8154.34`)
 

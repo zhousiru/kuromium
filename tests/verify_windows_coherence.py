@@ -351,6 +351,20 @@ def main() -> int:
               f"Office font presence follows roots (Agency FB={r['agency']}, office={per['officeFonts']}, mode={per['fontMode']})")
         b.close()
 
+        # --- CJK text renders (compat mode has Noto CJK behind the Windows names) --
+        for langs, fams in (("ja-JP,ja", ("Yu Gothic", "MS Gothic", "sans-serif")),
+                            ("zh-CN,zh", ("Microsoft YaHei", "SimSun", "sans-serif"))):
+            b = launch(seed=777, languages=langs)
+            pg = b.new_page()
+            pg.goto(url)
+            tofu = pg.evaluate("""(fams) => fams.filter(f => {
+                const px = (ch) => { const c = document.createElement('canvas'); c.width = c.height = 40;
+                  const x = c.getContext('2d'); x.font = `32px ${f === 'sans-serif' ? f : '"' + f + '"'}`;
+                  x.fillText(ch, 2, 34); return x.getImageData(0, 0, 40, 40).data.join(','); };
+                return px('\\u65E5') === px('\\u672C'); })""", list(fams))
+            check(not tofu, f"CJK glyphs render for {langs.split(',')[0]} ({', '.join(fams)}; tofu: {tofu})")
+            b.close()
+
         # --- permission prompts (ASK path stays pending) ------------------------
         race = """(p) => Promise.race([p.then(v => 'resolved:' + v, e => 'rejected:' + (e.name || 'code' + e.code)),
                                       new Promise(r => setTimeout(() => r('pending'), 1500))])"""
