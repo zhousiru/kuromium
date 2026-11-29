@@ -446,9 +446,9 @@ if [ -d /repo/assets/fonts ]; then
   cp -a /repo/assets/fonts/. "$STAGE/fonts/"
 fi
 # Bundle metric-compatible open-source fonts from the builder image.
-for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crosextra /usr/share/fonts/truetype/croscore /usr/share/fonts/truetype/noto /usr/share/fonts/opentype/noto /usr/share/fonts/truetype/dejavu /usr/share/fonts/opentype/urw-base35; do
+for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crosextra /usr/share/fonts/truetype/croscore /usr/share/fonts/truetype/noto /usr/share/fonts/truetype/dejavu /usr/share/fonts/opentype/urw-base35; do
   if [ -d "$fdir" ]; then
-    find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' -o -name '*.ttc' \\) -exec cp -a --update=none {{}} "$STAGE/fonts/" \\;
+    find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' \\) -exec cp -a --update=none {{}} "$STAGE/fonts/" \\;
   fi
 done
 # Compat mode: Windows has no flag emoji (regional indicators render as letters).
@@ -507,9 +507,9 @@ mkdir -p {shlex.quote(out_dir)}/fonts
 if [ -d /repo/assets/fonts ]; then
   cp -a /repo/assets/fonts/. {shlex.quote(out_dir)}/fonts/
 fi
-for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crosextra /usr/share/fonts/truetype/croscore /usr/share/fonts/truetype/noto /usr/share/fonts/opentype/noto /usr/share/fonts/truetype/dejavu /usr/share/fonts/opentype/urw-base35; do
+for fdir in /usr/share/fonts/truetype/liberation /usr/share/fonts/truetype/crosextra /usr/share/fonts/truetype/croscore /usr/share/fonts/truetype/noto /usr/share/fonts/truetype/dejavu /usr/share/fonts/opentype/urw-base35; do
   if [ -d "$fdir" ]; then
-    find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' -o -name '*.ttc' \\) -exec cp -a --update=none {{}} {shlex.quote(out_dir)}/fonts/ \\;
+    find "$fdir" -type f \\( -name '*.ttf' -o -name '*.otf' \\) -exec cp -a --update=none {{}} {shlex.quote(out_dir)}/fonts/ \\;
   fi
 done
 /opt/verify-venv/bin/python /repo/scripts/strip_flag_emoji.py {shlex.quote(out_dir)}/fonts/NotoColorEmoji.ttf {shlex.quote(out_dir)}/fonts/.emoji.tmp \\

@@ -37,9 +37,9 @@ deliver is declared; partial Finch experiments and automation-hostile tweaks are
   display-language FOD, Windows per-script generic defaults, Windows script/emoji fallback
   (`font_fallback_win.cc` built for Linux), DirectWrite text metrics (`avgCharWidth` from `x`, subpixel
   positioning at any DSF, no Linux ascent/descent borrow), Windows FontSubstitutes. Compat mode has no
-  flag emoji, like Segoe UI Emoji (`scripts/strip_flag_emoji.py`), and renders CJK: the Windows 11 base
-  CJK families (Yu Gothic, MS Gothic, Microsoft YaHei, SimSun, JhengHei, MingLiU-ExtB, Malgun Gothic and
-  their localized names) map to bundled Noto CJK (previously tofu; package +64 MiB).
+  flag emoji, like Segoe UI Emoji (`scripts/strip_flag_emoji.py`). Compat mode only approximates Latin
+  metrics and bundles no non-Latin script fonts (CJK, Thai, Indic, ...); the SDKs and the launcher warn
+  and point to `font_dir` / `KUROMIUM_FONT_DIR`.
 - **OS surfaces**: Windows `GetSysColor` system colors and UA sheet (no `linux.css`), `navigator.bluetooth`,
   display-language Narrator voices with Windows' timeline (`getVoices()` empty, then the 19 Google
   voices, then the OS voices a few ms later), Windows keyboard maps (US 48 keys incl. `IntlBackslash`),

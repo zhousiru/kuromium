@@ -46,6 +46,11 @@ def _default_binary() -> str:
     raise FileNotFoundError("Set KUROMIUM_BINARY or pass executable_path explicitly.")
 
 
+_COMPAT_FONT_WARNING = (
+    "compat font mode: bundled open fonts approximate Windows Latin metrics and include no non-Latin script fonts (CJK, Thai, Indic, ...); pass font_dir= (KUROMIUM_FONT_DIR) with a Windows Fonts directory for real fonts."
+)
+
+
 def _check_font_wrapper(executable_path: str) -> None:
     """`font_dir` is applied by the `kuromium` launcher wrapper (fontconfig + font mode);
     a bare `chrome` binary would silently ignore it."""
@@ -328,6 +333,8 @@ def build_launch_options(
     if font_dir:
         _check_font_wrapper(opts["executable_path"])
         opts["env"] = {**os.environ, "KUROMIUM_FONT_DIR": os.fspath(font_dir)}
+    elif not os.environ.get("KUROMIUM_FONT_DIR"):
+        warnings.warn(_COMPAT_FONT_WARNING, UserWarning, stacklevel=2)
     if proxy_dict:
         opts["proxy"] = proxy_dict
     return opts

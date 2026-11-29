@@ -130,9 +130,6 @@ ENV DEPOT_TOOLS_UPDATE=0
 # fontTools for build-time font edits (compat-mode flag emoji: scripts/strip_flag_emoji.py).
 USER root
 RUN /opt/verify-venv/bin/pip install --no-cache-dir fonttools
-# Noto CJK: compat-mode substitute for the Windows 11 base CJK families (gen_fonts.py).
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-cjk \
-    && rm -rf /var/lib/apt/lists/*
 USER builder
 
 WORKDIR /work

@@ -30,6 +30,9 @@ elif [ -f "$HERE/fonts/fonts.conf.template" ]; then
   export KUROMIUM_FONT_MODE=compat
 fi
 echo "kuromium: font mode ${KUROMIUM_FONT_MODE:-system}" >&2
+if [ "${KUROMIUM_FONT_MODE:-}" = "compat" ]; then
+  echo "kuromium: compat fonts approximate Windows Latin metrics and include no non-Latin scripts (CJK, Thai, Indic, ...); set KUROMIUM_FONT_DIR to a Windows Fonts directory" >&2
+fi
 
 ARGS=()
 for arg in "$@"; do

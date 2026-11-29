@@ -244,6 +244,10 @@ export function userNamespaceSandboxAvailable(): boolean {
   }
 }
 
+const COMPAT_FONT_WARNING =
+  "compat font mode: bundled open fonts approximate Windows Latin metrics and include no non-Latin script fonts (CJK, Thai, Indic, ...); pass fontDir (KUROMIUM_FONT_DIR) with a Windows Fonts directory for real fonts.";
+let compatFontWarned = false;
+
 /** `fontDir` is applied by the `kuromium` launcher wrapper; a bare `chrome` would silently ignore it. */
 function checkFontWrapper(executablePath: string): void {
   const ok = path.basename(executablePath) === "kuromium" &&
@@ -349,6 +353,10 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
 
   const executablePath = resolveBinaryPath(opts.executablePath);
   if (opts.fontDir) checkFontWrapper(executablePath);
+  else if (!process.env.KUROMIUM_FONT_DIR && !compatFontWarned) {
+    compatFontWarned = true;
+    process.emitWarning(COMPAT_FONT_WARNING);
+  }
   return {
     executablePath,
     headless,

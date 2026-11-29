@@ -21,7 +21,8 @@ docker run --rm -p 9222:9222 --security-opt seccomp=docker/seccomp-kuromium.json
   `unshare --user`).
 - The release archive never contains Microsoft fonts: `pack` refuses to build if it finds any.
   Real-font mode (`font_dir=` / `KUROMIUM_FONT_DIR`) uses fonts you supply at runtime, through the
-  `kuromium` wrapper.
+  `kuromium` wrapper. Use it in production: compat mode only approximates Latin metrics and has no
+  non-Latin script fonts (CJK, Thai, Indic, ... render as missing glyphs), and warns at launch.
 - The Widevine CDM is never bundled either. To use one, put it in `~/.kuromium/WidevineCdm`, put it
   next to the binary, or set `KUROMIUM_WIDEVINE_CDM`. Every profile then gets the hint file it needs,
   and `tests/verify_widevine.py` checks it end to end.

@@ -39,7 +39,7 @@
 | `catalog_index` | `int \| None` | sampled | Pin an exact `device_catalog.inc` entry |
 | `ui_locale` | `str \| None` | from `languages` | Windows display language (system-ui font, Narrator voices, FOD fonts) |
 | `office_fonts` / `windows_hello` / `webcam` / `bluetooth` | `bool \| None` | sampled | Software/hardware roots (Office font pack, Windows Hello, camera, Bluetooth adapter) |
-| `font_dir` | `str \| None` | `KUROMIUM_FONT_DIR` | Real Windows fonts directory → font mode `real` (no aliases); otherwise `compat` with bundled open fonts. Applied by the `kuromium` launcher wrapper: `ValueError` if `executable_path` is a bare `chrome` |
+| `font_dir` | `str \| None` | `KUROMIUM_FONT_DIR` | Real Windows fonts directory → font mode `real` (no aliases); otherwise `compat` with bundled open fonts (approximate Latin metrics, no non-Latin scripts; a warning is emitted). Applied by the `kuromium` launcher wrapper: `ValueError` if `executable_path` is a bare `chrome` |
 | `sandbox` | `bool \| None` | auto | Chromium sandbox; auto-enabled when user namespaces work (`unshare -Ur`), otherwise `--no-sandbox` |
 | `strip_automation_lifecycle` | `bool` | `False` | Remove Playwright's bfcache/background-throttling switches for real-Chrome tab lifecycle (off by default: automation reliability depends on them) |
 | `gpu_mode` | `"swiftshader" \| "hardware" \| "auto"` | `"swiftshader"` | Controls software SwiftShader vs real hardware GPU pass-through (see [HARDWARE_GPU.md](HARDWARE_GPU.md)) |
