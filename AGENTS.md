@@ -11,13 +11,15 @@
 
 **Out of scope (do not add or implement):**
 - CAPTCHA solvers, challenge bypasses, or adversarial scripts targeting production commercial websites.
+- Agent/operator-layer policy or choreography. Kuromium is a low-level browser runtime; tab lifecycle, focus/visibility management, and how automation drives the browser belong to the caller.
 
 ## Architecture Rules
 
 1. **Thin upstream hooks, out-of-tree logic**: Put non-trivial C++ code in `src_overlay/components/kuromium/`. Keep `patches/` minimal (1–15 line hooks) so monthly Chromium upgrades rebase cleanly.
-2. **Enforce `ci/invariants.yml`**: Every change must preserve cross-API coherence (`toDataURL == toBlob`, `Notification.permission == permissions.query`, `devicePixelRatio == matchMedia`, multi-realm symmetry) and avoid synthetic noise where real-browser determinism applies (stock `OfflineAudioContext` and `DOMRect` stay default-off; WebRTC never fabricates `srflx` without STUN; CPU arch stays locked to host).
-3. **Zero main-world JS injection**: Page-visible behavior belongs in C++. SDK DOM inspection (`sdk/python/kuromium/human/`) runs strictly in CDP `Page.createIsolatedWorld`.
-4. **Clean patches**: Every `.patch` file under `patches/` must be listed in `patches/series` (no orphans) and exported without dirty `v8` submodule hunks (`git format-patch -1 <sha> --stdout -- . ':!v8'`). Subrepo patches use the `v8:` prefix.
+2. **Enforce `ci/invariants.yml`**: Preserve cross-API coherence across realms and avoid synthetic noise where real-browser determinism applies.
+3. **No over-defending**: Avoid replaying non-web-observable internal flags, layering fragile multi-surface hooks, or breaking automation reliability and upstream upgradeability for marginal parity. Prefer keeping patches minimal and accepting documented boundaries over brittle spoofing.
+4. **Zero main-world JS injection**: Page-visible behavior belongs in C++. SDK DOM inspection (`sdk/python/kuromium/human/`, `sdk/js/src/human/`) runs strictly in CDP `Page.createIsolatedWorld`.
+5. **Clean patches & public-repo hygiene**: Every `.patch` file under `patches/` must be listed in `patches/series` (no orphans) and exported without dirty `v8` submodule hunks (`git format-patch -1 <sha> --stdout -- . ':!v8'`). Subrepo patches use the `v8:` prefix. Keep changes closed-loop across C++, both SDKs, `ci/invariants.yml`, CI, and docs, without leaking internal RFCs, external paths, or private hostnames.
 
 ## Standard Workflows
 
