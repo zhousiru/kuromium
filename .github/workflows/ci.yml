@@ -75,11 +75,12 @@ jobs:
           print("Repo hygiene check passed")
           PY
 
-      - name: Python syntax, Ruff lint & BrowserForge SDK smoke check
+      - name: Python syntax, Ruff lint & SDK unit/smoke checks
         run: |
           python3 -m compileall -q scripts/ sdk/python/kuromium/ tests/
           pip install -q ruff browserforge
           ruff check --select E9,F63,F7,F82 scripts/ sdk/python/kuromium/ tests/
+          python3 tests/test_python_sdk_unit.py
           PYTHONPATH=sdk/python python3 - <<'PY'
           from kuromium import generate_browserforge_persona, build_launch_options
 
@@ -93,8 +94,9 @@ jobs:
           print("Python SDK smoke check passed")
           PY
 
-      - name: TypeScript SDK syntax & smoke check
+      - name: TypeScript SDK syntax, unit & smoke checks
         run: |
+          node --test --experimental-strip-types sdk/js/tests/human.test.ts
           node --experimental-strip-types -e "
           import { buildLaunchOptions } from './sdk/js/src/index.ts';
           const o = buildLaunchOptions({ executablePath: '/bin/true', seed: 42, ipv4Only: true });

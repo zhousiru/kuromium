@@ -22,7 +22,6 @@ class HumanConfig:
     click_hold_ms_max: float = 125.0
     dblclick_gap_ms_min: float = 75.0
     dblclick_gap_ms_max: float = 135.0
-    idle_drift_px: float = 2.5
 
     # Keyboard cadence (includes realistic rollover overlap)
     key_delay_ms_min: float = 65.0
@@ -38,9 +37,6 @@ class HumanConfig:
     scroll_notch_px: float = 100.0
     scroll_step_ms_min: float = 18.0
     scroll_step_ms_max: float = 52.0
-    scroll_burst_pause_ms_min: float = 70.0
-    scroll_burst_pause_ms_max: float = 180.0
-    scroll_overshoot_chance: float = 0.15
 
 
 PRESETS: dict[str, HumanConfig] = {

@@ -499,3 +499,15 @@ class KuromiumServer:
 
     def __exit__(self, *args: object) -> None:
         self.stop()
+
+
+def stealth_screenshot(page: Any, **kwargs: Any) -> bytes:
+    """Capture a screenshot without injecting caret-color style mutations into the DOM."""
+    kwargs.setdefault("caret", "initial")
+    return page.screenshot(**kwargs)
+
+
+async def stealth_screenshot_async(page: Any, **kwargs: Any) -> bytes:
+    """Async counterpart of `stealth_screenshot`."""
+    kwargs.setdefault("caret", "initial")
+    return await page.screenshot(**kwargs)

@@ -34,7 +34,7 @@ Maintainer audit log for each upstream Chromium bump, following [docs/UPGRADING_
 - **DBSC (`DeviceBoundSessionJsApi`) & `ExtendedTextMetrics`**: Re-evaluate if promoted from `experimental` to `stable` in future milestones.
 
 ### 4. Verification Gate
-- Status: **PASS** (2026-11-29, Linux x86_64 headless `--headless=new`, CPU SwiftShader, `cabin-wsl`).
+- Status: **PASS** (2026-11-29, Linux x86_64 headless `--headless=new`, CPU SwiftShader).
 - **`dev` build & suite** (`out/dev`, `is_component_build = true`, `1h0m18s`): `tests/run_all.py --include-live-tls` **6 / 6 PASS** (`34.46s`, 31 invariants, `TOTAL FAILURES: 0`).
 - **`release` build & suite** (`out/release`, `is_official_build = true` + ThinLTO + Chromium M159 PGO `chrome-linux-8154-…profdata` + V8 `15.9.128.11` Builtins PGO, `59m18s`): `tests/run_all.py --include-live-tls` **6 / 6 PASS** (`27.97s`, 31 invariants, `TOTAL FAILURES: 0`, 0 main-world leaks).
 - **TLS / H2 parity (`tls.peet.ws`)**: `http_version = h2`, `ja4 = t13d1517h2_8daaf6152771_cb7bf5808d99`, `akamai_hash = 52d84b11737d980aef856699f885ca86`, `Sec-CH-UA: "Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"`.

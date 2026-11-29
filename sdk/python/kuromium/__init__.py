@@ -1,6 +1,15 @@
 """Kuromium Python SDK — privacy-isolated Chromium runtime for personal AI agents."""
 
-from .cdp import KuromiumCDP, get_persona, on_restore, set_persona
+from .cdp import (
+    AsyncKuromiumCDP,
+    KuromiumCDP,
+    get_persona,
+    get_persona_async,
+    on_restore,
+    on_restore_async,
+    set_persona,
+    set_persona_async,
+)
 from .fingerprint import PersonaProfile, generate_browserforge_persona
 from .geoip import GeoIPResult, resolve_geoip
 from .gpu import (
@@ -24,7 +33,6 @@ from .human import (
     patch_page,
     patch_page_async,
 )
-from .humanize import Humanizer, humanize_page, stealth_screenshot
 from .launcher import (
     KuromiumServer,
     build_launch_options,
@@ -34,14 +42,20 @@ from .launcher import (
     launch_context_async,
     launch_persistent_context,
     launch_persistent_context_async,
+    stealth_screenshot,
+    stealth_screenshot_async,
 )
 from .widevine import resolve_widevine_cdm_dir, seed_widevine_hint
 
 __all__ = [
+    "AsyncKuromiumCDP",
     "KuromiumCDP",
     "get_persona",
+    "get_persona_async",
     "set_persona",
+    "set_persona_async",
     "on_restore",
+    "on_restore_async",
     "KuromiumServer",
     "PersonaProfile",
     "generate_browserforge_persona",
@@ -64,9 +78,8 @@ __all__ = [
     "patch_context_async",
     "patch_page",
     "patch_page_async",
-    "Humanizer",
-    "humanize_page",
     "stealth_screenshot",
+    "stealth_screenshot_async",
     "build_launch_options",
     "launch",
     "launch_async",

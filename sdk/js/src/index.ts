@@ -1,15 +1,35 @@
 /**
  * Kuromium TypeScript/Node SDK — full-parity stealth Chromium controller for
- * Playwright, Puppeteer, and raw CDP (RFC-0001 Wave 5 & Wave 7).
+ * Playwright, Puppeteer, and raw CDP.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import {
+  HUMAN_PRESETS,
+  HumanEngine,
+  IsolatedWorld,
+  patchBrowser,
+  patchContext,
+  patchPage,
+  resolveHumanConfig,
+} from "./human/index.ts";
+import type { CdpLike, HumanConfig, HumanPreset, PatchOptions, SelectorInspection } from "./human/index.ts";
+
+export {
+  HUMAN_PRESETS,
+  HumanEngine,
+  IsolatedWorld,
+  patchBrowser,
+  patchContext,
+  patchPage,
+  resolveHumanConfig,
+};
+export type { CdpLike, HumanConfig, HumanPreset, PatchOptions, SelectorInspection };
 
 export type GpuMode = "swiftshader" | "hardware" | "auto";
-export type HumanPreset = "default" | "careful" | "fast";
 
 export interface KuromiumLaunchOptions {
   executablePath?: string;
@@ -35,7 +55,52 @@ export interface KuromiumLaunchOptions {
   proxy?: string | { server: string; username?: string; password?: string; bypass?: string };
   humanize?: boolean;
   humanPreset?: HumanPreset;
+  humanConfig?: Partial<HumanConfig>;
   args?: string[];
+}
+
+const KUROMIUM_OPTION_KEYS = new Set<string>([
+  "executablePath",
+  "headless",
+  "seed",
+  "os",
+  "timezone",
+  "languages",
+  "locale",
+  "timezoneId",
+  "webrtcIp",
+  "geo",
+  "noiseMode",
+  "audioNoise",
+  "rectsNoise",
+  "colorScheme",
+  "keyboardLayout",
+  "ipv4Only",
+  "socks5Udp",
+  "remoteDns",
+  "gpuMode",
+  "persona",
+  "proxy",
+  "humanize",
+  "humanPreset",
+  "humanConfig",
+  "args",
+]);
+
+function splitLaunchOptions(opts: Record<string, any> = {}): {
+  kuromiumOpts: KuromiumLaunchOptions;
+  pwOpts: Record<string, any>;
+} {
+  const kuromiumOpts: Record<string, any> = {};
+  const pwOpts: Record<string, any> = {};
+  for (const [k, v] of Object.entries(opts)) {
+    if (KUROMIUM_OPTION_KEYS.has(k)) {
+      kuromiumOpts[k] = v;
+    } else {
+      pwOpts[k] = v;
+    }
+  }
+  return { kuromiumOpts: kuromiumOpts as KuromiumLaunchOptions, pwOpts };
 }
 
 export function resolveBinaryPath(explicit?: string): string {
@@ -74,7 +139,6 @@ export function ensurePersistentSeed(userDataDir: string, explicitSeed?: number 
     try {
       fs.linkSync(tmp, seedFile);
     } catch {
-      // race winner or filesystem without hard links
       if (!fs.existsSync(seedFile)) {
         fs.writeFileSync(seedFile, `${seed}\n`, { encoding: "ascii", flag: "wx" });
       }
@@ -188,21 +252,15 @@ export function buildLaunchOptions(opts: KuromiumLaunchOptions = {}) {
   };
 }
 
-export async function getPersona(cdpSession: { send: (m: string, p?: any) => Promise<any> }) {
-  return cdpSession.send("Kuromium.getPersona", {});
+export async function getPersona(cdpSession: CdpLike, scope?: string) {
+  return cdpSession.send("Kuromium.getPersona", scope ? { scope } : {});
 }
 
-export async function setPersona(
-  cdpSession: { send: (m: string, p?: any) => Promise<any> },
-  overrides: Record<string, unknown>,
-) {
+export async function setPersona(cdpSession: CdpLike, overrides: Record<string, unknown>) {
   return cdpSession.send("Kuromium.setPersona", overrides);
 }
 
-export async function onRestore(
-  cdpSession: { send: (m: string, p?: any) => Promise<any> },
-  params: Record<string, unknown> = {},
-) {
+export async function onRestore(cdpSession: CdpLike, params: Record<string, unknown> = {}) {
   return cdpSession.send("Kuromium.onRestore", params);
 }
 
@@ -210,9 +268,15 @@ export async function onRestore(
  * Isolated-World selector inspection (zero main-world DOM monkey-patch leaks).
  */
 export async function inspectInIsolatedWorld(
-  cdpSession: { send: (m: string, p?: any) => Promise<any> },
+  cdpSession: CdpLike,
   selector: string,
-): Promise<{ found: boolean; visible?: boolean; box?: { x: number; y: number; width: number; height: number } }> {
+  page?: any,
+  frame?: any,
+): Promise<SelectorInspection> {
+  if (page) {
+    const world = new IsolatedWorld(page, cdpSession);
+    return world.inspectSelector(selector, frame);
+  }
   const { frameTree } = await cdpSession.send("Page.getFrameTree");
   const { executionContextId } = await cdpSession.send("Page.createIsolatedWorld", {
     frameId: frameTree.frame.id,
@@ -240,7 +304,7 @@ export async function inspectInIsolatedWorld(
 
 export async function humanMove(
   page: any,
-  cdpSession: { send: (m: string, p?: any) => Promise<any> },
+  cdpSession: CdpLike,
   from: { x: number; y: number },
   to: { x: number; y: number },
 ) {
@@ -258,11 +322,11 @@ export async function humanMove(
 
 export async function humanClick(
   page: any,
-  cdpSession: { send: (m: string, p?: any) => Promise<any> },
+  cdpSession: CdpLike,
   selector: string,
   from = { x: 80, y: 80 },
 ) {
-  const info = await inspectInIsolatedWorld(cdpSession, selector);
+  const info = await inspectInIsolatedWorld(cdpSession, selector, page);
   if (!info.found || !info.box) throw new Error(`Element not found: ${selector}`);
   const tx = info.box.x + info.box.width * (0.35 + Math.random() * 0.3);
   const ty = info.box.y + info.box.height * (0.35 + Math.random() * 0.3);
@@ -274,9 +338,98 @@ export async function humanClick(
   return { x: tx, y: ty };
 }
 
-export async function launch(playwrightChromium: any, opts: KuromiumLaunchOptions = {}) {
-  const launchOpts = buildLaunchOptions(opts);
-  return playwrightChromium.launch(launchOpts);
+export async function humanScrollPlan(
+  cdpSession: CdpLike,
+  deltaY: number,
+  seed?: number,
+): Promise<Array<{ deltaY: number; dtMs: number }>> {
+  const res = await cdpSession.send("Kuromium.humanScrollPlan", {
+    deltaY,
+    ...(seed !== undefined ? { seed } : {}),
+  });
+  return res?.steps ?? [];
+}
+
+export async function humanTypePlan(
+  cdpSession: CdpLike,
+  text: string,
+  seed?: number,
+): Promise<Array<{ delayMs: number; holdMs: number }>> {
+  const res = await cdpSession.send("Kuromium.humanTypePlan", {
+    text,
+    ...(seed !== undefined ? { seed } : {}),
+  });
+  return res?.steps ?? [];
+}
+
+export async function humanScroll(
+  page: any,
+  deltaY: number,
+  opts: { deltaX?: number; preset?: HumanPreset; config?: Partial<HumanConfig> } = {},
+) {
+  const engine: HumanEngine =
+    page?._kuromiumHumanEngine ??
+    new HumanEngine(page, resolveHumanConfig(opts.preset, opts.config));
+  await engine.scrollBy(opts.deltaX ?? 0, deltaY);
+}
+
+export async function humanFill(
+  page: any,
+  selector: string,
+  value: string,
+  opts: { frame?: any; timeout?: number; preset?: HumanPreset; config?: Partial<HumanConfig> } = {},
+) {
+  const engine: HumanEngine =
+    page?._kuromiumHumanEngine ??
+    new HumanEngine(page, resolveHumanConfig(opts.preset, opts.config));
+  await engine.fill(selector, value, { frame: opts.frame, timeout: opts.timeout });
+}
+
+export async function humanType(
+  page: any,
+  text: string,
+  opts: { allowTypos?: boolean; preset?: HumanPreset; config?: Partial<HumanConfig> } = {},
+) {
+  const engine: HumanEngine =
+    page?._kuromiumHumanEngine ??
+    new HumanEngine(page, resolveHumanConfig(opts.preset, opts.config));
+  await engine.typeText(text, { allowTypos: opts.allowTypos });
+}
+
+export async function launch(
+  playwrightChromium: any,
+  opts: KuromiumLaunchOptions & Record<string, unknown> = {},
+) {
+  const { kuromiumOpts, pwOpts } = splitLaunchOptions(opts);
+  const launchOpts = { ...buildLaunchOptions(kuromiumOpts), ...pwOpts };
+  const browser = await playwrightChromium.launch(launchOpts);
+  if (kuromiumOpts.humanize) {
+    patchBrowser(browser, {
+      preset: kuromiumOpts.humanPreset,
+      config: kuromiumOpts.humanConfig,
+    });
+  }
+  return browser;
+}
+
+export async function launchContext(
+  playwrightChromium: any,
+  opts: KuromiumLaunchOptions & Record<string, unknown> = {},
+) {
+  const { viewport, ...rest } = opts;
+  const browser = await launch(playwrightChromium, rest);
+  const ctxOpts: Record<string, unknown> = {};
+  if (viewport !== undefined) ctxOpts.viewport = viewport;
+  const ctx = await browser.newContext(ctxOpts);
+  const origClose = ctx.close.bind(ctx);
+  ctx.close = async () => {
+    try {
+      await origClose();
+    } finally {
+      await browser.close();
+    }
+  };
+  return ctx;
 }
 
 export async function launchPersistentContext(
@@ -284,10 +437,18 @@ export async function launchPersistentContext(
   userDataDir: string,
   opts: KuromiumLaunchOptions & Record<string, unknown> = {},
 ) {
-  const seed = ensurePersistentSeed(userDataDir, opts.seed);
-  const launchOpts = buildLaunchOptions({ ...opts, seed });
+  const { kuromiumOpts, pwOpts } = splitLaunchOptions(opts);
+  const seed = ensurePersistentSeed(userDataDir, kuromiumOpts.seed);
+  const launchOpts = { ...buildLaunchOptions({ ...kuromiumOpts, seed }), ...pwOpts };
   seedWidevineHint(userDataDir, launchOpts.executablePath);
-  return playwrightChromium.launchPersistentContext(userDataDir, launchOpts);
+  const ctx = await playwrightChromium.launchPersistentContext(userDataDir, launchOpts);
+  if (kuromiumOpts.humanize) {
+    patchContext(ctx, {
+      preset: kuromiumOpts.humanPreset,
+      config: kuromiumOpts.humanConfig,
+    });
+  }
+  return ctx;
 }
 
 export async function stealthScreenshot(

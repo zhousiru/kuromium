@@ -124,11 +124,34 @@ def main() -> int:
             if canvas_before_restore == canvas_after_restore:
                 failures.append("Kuromium.onRestore did not change live Canvas fingerprint!")
 
-            # 3. C++ Humanizer kinematics via Python SDK
-            h = kuromium.humanize_page(page_a)
-            h.click("#btn")
-            h.type_text("#inp", "hello kuromium")
-            h.scroll(320)
+            # 3. C++ Humanizer CDP planners + Isolated-World SyncHumanEngine via Python SDK
+            traj = cdp_a.send(
+                "Kuromium.humanTrajectory",
+                {"fromX": 20.0, "fromY": 20.0, "toX": 320.0, "toY": 240.0, "seed": 42},
+            )
+            type_plan = cdp_a.send(
+                "Kuromium.humanTypePlan",
+                {"text": "hello kuromium", "seed": 42},
+            )
+            scroll_plan = cdp_a.send(
+                "Kuromium.humanScrollPlan",
+                {"deltaY": 320.0, "seed": 42},
+            )
+            if (
+                len(traj.get("points") or []) < 8
+                or len(type_plan.get("steps") or []) != len("hello kuromium")
+                or len(scroll_plan.get("steps") or []) < 3
+            ):
+                failures.append(
+                    f"C++ Humanizer CDP planners returned unexpected output: "
+                    f"traj={len(traj.get('points') or [])}, type={len(type_plan.get('steps') or [])}, "
+                    f"scroll={len(scroll_plan.get('steps') or [])}"
+                )
+
+            engine = kuromium.patch_page(page_a, preset="fast")
+            page_a.click("#btn")
+            page_a.fill("#inp", "hello kuromium")
+            engine.scroll_by(0.0, 320.0)
 
             interaction = page_a.evaluate(
                 """() => ({
