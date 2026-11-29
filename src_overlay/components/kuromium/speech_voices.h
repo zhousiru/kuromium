@@ -28,8 +28,9 @@ KUROMIUM_EXPORT std::vector<VoiceSpec> GetVoicesForPersona(
 // first list (the full list for non-Windows personas).
 KUROMIUM_EXPORT std::vector<VoiceSpec> GetInitialVoicesForPersona(
     const KuromiumPersona& persona);
-// Delay between the two lists: 4-6 ms, drawn per persona (measured on Windows
-// 11 / Chrome 158: 4-9 ms after the first list on a cold browser).
+// Delay between the two lists: 4-6 ms, drawn per persona. The two-stage order
+// is Chrome's rule (tts_win.cc); the range is a single-device estimate
+// (one Windows 11 / Chrome 158 machine: 4-9 ms on a cold browser).
 KUROMIUM_EXPORT int LocalVoicesDelayMs(const KuromiumPersona& persona);
 
 }  // namespace kuromium

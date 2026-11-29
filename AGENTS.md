@@ -20,6 +20,7 @@
 3. **No over-defending**: Avoid replaying non-web-observable internal flags, layering fragile multi-surface hooks, or breaking automation reliability and upstream upgradeability for marginal parity. Prefer keeping patches minimal and accepting documented boundaries over brittle spoofing.
 4. **Zero main-world JS injection**: Page-visible behavior belongs in C++. SDK DOM inspection (`sdk/python/kuromium/human/`, `sdk/js/src/human/`) runs strictly in CDP `Page.createIsolatedWorld`.
 5. **Clean patches & public-repo hygiene**: Every `.patch` file under `patches/` must be listed in `patches/series` (no orphans) and exported without dirty `v8` submodule hunks (`git format-patch -1 <sha> --stdout -- . ':!v8'`). Subrepo patches use the `v8:` prefix. Keep changes closed-loop across C++, both SDKs, `ci/invariants.yml`, CI, and docs, without leaking internal RFCs, external paths, or private hostnames.
+6. **Real-device captures verify rules, not values**: One machine (its GPU, fonts, Finch groups, timings) is a sample of one. Use it to confirm how Chrome on Windows derives a surface; take persona values from population or upstream sources (catalog distributions, Microsoft/Chromium docs and defaults, 100% Finch rollouts). If one device is the only evidence, stay near the upstream default and note the provenance.
 
 ## Standard Workflows
 

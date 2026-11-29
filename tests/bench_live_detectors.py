@@ -51,8 +51,9 @@ def probe_rebrowser(page: Any) -> dict[str, Any]:
             const cells = Array.from(tr.querySelectorAll('td,th')).map(c => c.innerText.trim());
             if (cells.length >= 2) rows.push(cells);
           }
-          const bodyText = document.body ? document.body.innerText.slice(0, 2500) : '';
-          return { title: document.title, rows, bodySnippet: bodyText };
+          const text = document.body ? document.body.innerText : '';
+          const checks = text.split('\\n').filter(l => /^(🟢|🔴|🟡|⚪)/u.test(l)).map(l => l.split('\\t')[0]);
+          return { title: document.title, rows, checks, bodySnippet: text.slice(0, 2500) };
         }"""
     )
 
@@ -140,7 +141,8 @@ def main() -> int:
     args = parser.parse_args()
 
     # Default geoip=True when a proxy is specified so timezone/language/WebRTC stay coherent.
-    use_geoip = bool(args.proxy) if args.geoip is None else args.geoip
+    # geoip aligns the persona time zone/languages with the egress, as deployed.
+    use_geoip = True if args.geoip is None else args.geoip
 
     out: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="kuromium-bench-") as user_data_dir:
