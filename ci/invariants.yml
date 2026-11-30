@@ -66,6 +66,16 @@ invariants:
       must exceed clientY by browser chrome top height, Windows timestamps must align to
       15.625ms ticks, and rapid in-place clicks must increment clickCount (1 -> 2 -> 3).
 
+  - id: windows-mouse-wheel-model
+    status: enforced
+    guard: tests/verify_invariants.py::SuiteA
+    rule: >-
+      Windows personas model CDP mouseWheel as a standard wheel at the OS defaults
+      (WebMouseWheelEventBuilder on Windows): deltas are whole WHEEL_DELTA units with 100 px
+      per notch, wheelDeltaX/Y == -1.2 * deltaX/Y, deltaMode is pixel, and the idle axis is -0.
+      Kuromium.humanScrollPlan and the SDK humanized scroll emit one-notch (100 px) steps.
+      Precision-touchpad scrolling is not modeled.
+
   - id: isolated-world-humanize-zero-main-world-leak
     status: enforced
     guard: tests/verify_humanize.py

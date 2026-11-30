@@ -8,7 +8,7 @@ from ci/invariants.yml (our equivalent of Camoufox's tribal-rules guard suite):
   3. Audio: stock deterministic OfflineAudioContext (audio noise OFF by default)
   4. Permissions: Notification.permission ('default') == permissions.query('notifications') ('prompt')
   5. MediaQuery <-> Window: devicePixelRatio == matchMedia(resolution), color-gamut, prefers-color-scheme, any-pointer/any-hover
-  6. Window <-> CDP MouseEvent: outerHeight > innerHeight, screenX/Y coherence, mousemove screenY > clientY, getCoalescedEvents().length >= 1, rapid clickCount (1 -> 2)
+  6. Window <-> CDP MouseEvent: outerHeight > innerHeight, screenX/Y coherence, mousemove screenY > clientY, getCoalescedEvents().length >= 1, rapid clickCount (1 -> 2), Windows wheel notch model
   7. WebRTC: zero fabricated srflx from host/.local, zero LAN IP leak in ICE/SDP/getStats()
   8. Locale <-> SpeechSynthesis <-> KeyboardLayout: ja-JP -> Japanese default voice + JIS layout; de-DE -> German voice + QWERTZ
   9. setPersona rejected after navigation; fresh-context root overrides apply (language, TZ, display-language voices)
@@ -302,6 +302,54 @@ def run_invariants(binary: str | None) -> int:
                 f"OS clickCount state machine tracks rapid clicks 1 -> 2 ({ev_res['clicks']})",
                 failures,
             )
+
+            # 6b. Windows mouse-wheel model: whole WHEEL_DELTA units, 100 px per notch,
+            #     wheelDelta == -1.2 * delta, pixel mode, idle axis -0 (as native wheels).
+            page.evaluate(
+                """() => {
+                    window.__wheels = [];
+                    window.addEventListener('wheel', e => window.__wheels.push({
+                        dx: e.deltaX, dy: e.deltaY, mode: e.deltaMode,
+                        wdx: e.wheelDeltaX, wdy: e.wheelDeltaY, wd: e.wheelDelta,
+                        dxNegZero: Object.is(e.deltaX, -0), dyNegZero: Object.is(e.deltaY, -0),
+                    }), { passive: true });
+                }"""
+            )
+            page.mouse.move(60, 60)
+            for wx, wy in ((0, 100), (0, -100), (0, 250), (0, 4.5), (100, 0)):
+                page.mouse.wheel(wx, wy)
+                page.wait_for_timeout(60)
+            wheels = page.evaluate("() => window.__wheels")
+            _assert(len(wheels) == 5, f"Wheel events delivered ({len(wheels)})", failures)
+            if len(wheels) == 5:
+                _assert(
+                    # 2.5 notches is 249.99998 px, from the native builder's float math.
+                    [(round(w["dy"], 3), w["wdy"]) for w in wheels[:3]] == [(100, -120), (-100, 120), (250, -300)],
+                    f"Wheel notch: deltaY 100 <-> wheelDeltaY -120 ({wheels[:3]})",
+                    failures,
+                )
+                _assert(
+                    all(w["mode"] == 0 and w["wd"] == (w["wdy"] or w["wdx"]) for w in wheels),
+                    f"Wheel deltaMode 0 and wheelDelta == wheelDeltaY/X ({wheels})",
+                    failures,
+                )
+                _assert(
+                    all(
+                        abs(-1.2 * w[d] - round(-1.2 * w[d])) < 1e-3 and w[wd] == round(-1.2 * w[d])
+                        for w in wheels
+                        for d, wd in (("dx", "wdx"), ("dy", "wdy"))
+                    ),
+                    f"Wheel deltas are whole WHEEL_DELTA units, wheelDelta == -1.2 * delta ({wheels})",
+                    failures,
+                )
+                _assert(
+                    all(w["dxNegZero"] for w in wheels[:4]) and wheels[4]["dyNegZero"] and wheels[4]["dx"] == 100,
+                    f"Idle wheel axis is -0 like native WM_MOUSEWHEEL ({wheels})",
+                    failures,
+                )
+            plan = page.context.new_cdp_session(page).send("Kuromium.humanScrollPlan", {"deltaY": 640, "seed": 7})
+            plan_dy = [s["deltaY"] for s in plan.get("steps", [])]
+            _assert(plan_dy == [100.0] * 6, f"humanScrollPlan steps are whole notches ({plan_dy})", failures)
 
             # 7. Multi-Realm Parity (MainFrame, about:blank, srcdoc, DedicatedWorker)
             realm_res = page.evaluate(

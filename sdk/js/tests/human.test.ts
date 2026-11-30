@@ -323,9 +323,20 @@ test("HumanEngine scrolls element into view, types with macOS select-all, and di
   assert.ok(harness.events.some((e) => e.type === "key:down" && e.data === "Shift"));
 
   // Explicit scroll helper
+  const before = harness.events.length;
   await humanScroll(harness.page, 240, { preset: "fast", config: { scrollStepMsMin: 1, scrollStepMsMax: 2 } });
-  const wheels = harness.events.filter((e) => e.type === "mouse:wheel");
-  assert.ok(wheels.length >= 2);
+  const wheels = harness.events.slice(before).filter((e) => e.type === "mouse:wheel");
+  // 240 px rounds to two whole 100 px notches, one axis per step.
+  assert.deepEqual(
+    wheels.map((e) => [e.data.dx, e.data.dy]),
+    [[0, 100], [0, 100]],
+  );
+  // Scroll-into-view wheels are whole notches too.
+  assert.ok(
+    harness.events
+      .filter((e) => e.type === "mouse:wheel")
+      .every((e) => Math.abs(e.data.dx) % 100 === 0 && Math.abs(e.data.dy) % 100 === 0),
+  );
 });
 
 test("IsolatedWorld accumulates cross-iframe offsets and CDP plan wrappers forward params", async () => {

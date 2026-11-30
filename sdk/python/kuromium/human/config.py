@@ -34,7 +34,7 @@ class HumanConfig:
     typo_pause_ms_max: float = 220.0
 
     # Wheel scrolling
-    scroll_notch_px: float = 100.0
+    scroll_notch_px: float = 100.0  # one Windows wheel notch (3 lines x 100/3 px)
     scroll_step_ms_min: float = 18.0
     scroll_step_ms_max: float = 52.0
 

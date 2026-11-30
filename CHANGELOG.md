@@ -47,6 +47,12 @@ deliver is declared; partial Finch experiments and automation-hostile tweaks are
   per-platform `getClientCapabilities()` entries come from roots (UVPAA, hybrid, passkey platform,
   conditional get, payment). Headless permission prompts stay pending like unanswered prompts instead
   of being auto-denied.
+- **Mouse wheel**: CDP `mouseWheel` on Windows personas follows Chrome's Windows wheel builder for a
+  standard wheel at the OS defaults: deltas are whole `WHEEL_DELTA` units (100 px per notch),
+  `wheelDeltaX/Y == -1.2 * deltaX/Y` (previously `-deltaY` at 40 px and above, ±120 below), pixel
+  `deltaMode` with smooth scrolling, and the idle axis is `-0`. `Kuromium.humanScrollPlan` and the SDK
+  humanized scroll emit one-notch steps (requests round to whole notches). Precision-touchpad
+  scrolling is not modeled.
 - **Finch**: only Windows-stable studies served to 100% that change a web-observable feature are pinned
   (FencedFrames, BrowsingTopics and Attribution Reporting deprecations, the Rust XML parser kill switch;
   `scripts/finch_seed_rollouts.py`). Partial experiments and internal flags are no longer replayed.

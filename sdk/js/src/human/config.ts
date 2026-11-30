@@ -54,7 +54,7 @@ const DEFAULT_CONFIG: HumanConfig = {
   typoChance: 0.015,
   typoPauseMsMin: 90.0,
   typoPauseMsMax: 220.0,
-  scrollNotchPx: 100.0,
+  scrollNotchPx: 100.0, // one Windows wheel notch (3 lines x 100/3 px)
   scrollStepMsMin: 18.0,
   scrollStepMsMax: 52.0,
 };

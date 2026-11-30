@@ -137,36 +137,42 @@ std::vector<KeyTiming> GenerateTypingPlan(std::string_view text,
   return plan;
 }
 
+WheelAxis WindowsMouseWheelAxis(double delta_px) {
+  constexpr int kWheelDelta = 120;  // WHEEL_DELTA
+  if (!std::isfinite(delta_px) || delta_px == 0.0) {
+    return {};
+  }
+  double units =
+      std::round(delta_px * kWheelDelta / kWindowsWheelPixelsPerNotch);
+  if (units == 0.0) {
+    units = std::copysign(1.0, delta_px);
+  }
+  // Same operations and types as WebMouseWheelEventBuilder::Build().
+  const float wheel_delta = static_cast<float>(units);
+  const float num_ticks = wheel_delta / kWheelDelta;
+  float scroll_delta = num_ticks;
+  scroll_delta *= 3.0f;  // default scroll lines / chars per notch
+  static constexpr float kScrollbarPixelsPerLine = 100.0f / 3.0f;
+  scroll_delta *= kScrollbarPixelsPerLine;
+  return {scroll_delta, num_ticks};
+}
+
 std::vector<ScrollStep> GenerateScrollPlan(double total_delta_y,
                                            uint64_t seed) {
   uint64_t rng = seed != 0 ? seed : 0x5C8011ULL;
-  if (std::abs(total_delta_y) < 1.0) {
+  if (!(std::abs(total_delta_y) >= 1.0)) {
     return {};
   }
-  const int steps =
-      std::clamp(static_cast<int>(std::abs(total_delta_y) / 75.0), 4, 24);
-  std::vector<double> weights(static_cast<size_t>(steps));
-  double weight_sum = 0.0;
-  for (int i = 0; i < steps; ++i) {
-    const double t = (static_cast<double>(i) + 0.5) / static_cast<double>(steps);
-    // Ease-in / ease-out inertial wheel impulse profile.
-    const double w = (0.25 + std::sin(t * 3.14159265)) * RandRange(&rng, 0.8, 1.2);
-    weights[static_cast<size_t>(i)] = w;
-    weight_sum += w;
-  }
-
+  const int notches = static_cast<int>(std::clamp(
+      std::round(std::abs(total_delta_y) / kWindowsWheelPixelsPerNotch), 1.0,
+      4096.0));
+  const double step = std::copysign(kWindowsWheelPixelsPerNotch, total_delta_y);
   std::vector<ScrollStep> plan;
-  plan.reserve(static_cast<size_t>(steps));
-  double accumulated = 0.0;
-  for (int i = 0; i < steps; ++i) {
-    double dy = (i == steps - 1)
-                    ? (total_delta_y - accumulated)
-                    : std::round((total_delta_y * weights[static_cast<size_t>(i)]) /
-                                 weight_sum);
-    accumulated += dy;
+  plan.reserve(static_cast<size_t>(notches));
+  for (int i = 0; i < notches; ++i) {
     const int32_t dt =
         static_cast<int32_t>(std::lround(RandRange(&rng, 18.0, 52.0)));
-    plan.push_back({dy, dt});
+    plan.push_back({step, dt});
   }
   return plan;
 }

@@ -81,6 +81,23 @@ function pickTargetPoint(box: { x: number; y: number; width: number; height: num
   };
 }
 
+/**
+ * One-notch wheel steps covering (dx, dy), rounded to whole notches. A mouse wheel
+ * moves in whole notches (100 px each at the Windows defaults), so a request is
+ * rounded to the nearest notch count, with at least one notch for any request
+ * larger than 1 px. Each step drives a single axis, like WM_MOUSEWHEEL / WM_MOUSEHWHEEL.
+ */
+function wheelNotches(dx: number, dy: number, notchPx: number): Array<[number, number]> {
+  const steps: Array<[number, number]> = [];
+  for (const [value, isY] of [[dy, true], [dx, false]] as Array<[number, boolean]>) {
+    if (Math.abs(value) <= 1.0) continue;
+    const count = Math.max(1, Math.round(Math.abs(value) / notchPx));
+    const step = Math.sign(value) * notchPx;
+    for (let i = 0; i < count; i++) steps.push(isY ? [0, step] : [step, 0]);
+  }
+  return steps;
+}
+
 function sleepMs(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -144,21 +161,7 @@ export class HumanEngine {
   }
 
   async scrollBy(dx: number, dy: number): Promise<void> {
-    let remX = Number(dx);
-    let remY = Number(dy);
-    while (Math.abs(remX) > 1.0 || Math.abs(remY) > 1.0) {
-      let stepY = 0.0;
-      if (Math.abs(remY) > 1.0) {
-        const mag = Math.min(Math.abs(remY), this.cfg.scrollNotchPx * randUniform(0.8, 1.4));
-        stepY = Math.sign(remY) * mag;
-        remY -= stepY;
-      }
-      let stepX = 0.0;
-      if (Math.abs(remX) > 1.0) {
-        const mag = Math.min(Math.abs(remX), this.cfg.scrollNotchPx * randUniform(0.8, 1.3));
-        stepX = Math.sign(remX) * mag;
-        remX -= stepX;
-      }
+    for (const [stepX, stepY] of wheelNotches(Number(dx), Number(dy), this.cfg.scrollNotchPx)) {
       await this.rawMouse.wheel(stepX, stepY);
       await sleepMs(randUniform(this.cfg.scrollStepMsMin, this.cfg.scrollStepMsMax));
     }

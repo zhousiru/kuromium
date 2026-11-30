@@ -62,6 +62,24 @@ def _pick_target_point(box: dict[str, float], rng: random.Random) -> tuple[float
     return float(box["x"]) + float(box["width"]) * rx, float(box["y"]) + float(box["height"]) * ry
 
 
+def _wheel_notches(dx: float, dy: float, notch_px: float) -> list[tuple[float, float]]:
+    """One-notch wheel steps covering (dx, dy), rounded to whole notches.
+
+    A mouse wheel moves in whole notches (100 px each at the Windows defaults), so
+    a request is rounded to the nearest notch count, with at least one notch for
+    any request larger than 1 px. Each step drives a single axis, like WM_MOUSEWHEEL
+    / WM_MOUSEHWHEEL.
+    """
+    steps: list[tuple[float, float]] = []
+    for value, is_y in ((dy, True), (dx, False)):
+        if abs(value) <= 1.0:
+            continue
+        count = max(1, math.floor(abs(value) / notch_px + 0.5))  # half-up, like C++/JS
+        step = math.copysign(notch_px, value)
+        steps.extend(((0.0, step) if is_y else (step, 0.0)) for _ in range(count))
+    return steps
+
+
 class SyncHumanEngine:
     """Synchronous Isolated-World humanization engine for one Playwright Page."""
 
@@ -107,18 +125,7 @@ class SyncHumanEngine:
         self.y = float(y)
 
     def scroll_by(self, dx: float, dy: float) -> None:
-        rem_x, rem_y = float(dx), float(dy)
-        while abs(rem_x) > 1.0 or abs(rem_y) > 1.0:
-            step_y = 0.0
-            if abs(rem_y) > 1.0:
-                mag = min(abs(rem_y), self.cfg.scroll_notch_px * self.rng.uniform(0.8, 1.4))
-                step_y = math.copysign(mag, rem_y)
-                rem_y -= step_y
-            step_x = 0.0
-            if abs(rem_x) > 1.0:
-                mag = min(abs(rem_x), self.cfg.scroll_notch_px * self.rng.uniform(0.8, 1.3))
-                step_x = math.copysign(mag, rem_x)
-                rem_x -= step_x
+        for step_x, step_y in _wheel_notches(float(dx), float(dy), self.cfg.scroll_notch_px):
             self.raw_mouse.wheel(step_x, step_y)
             self._sleep_ms(self.rng.uniform(self.cfg.scroll_step_ms_min, self.cfg.scroll_step_ms_max))
 
@@ -305,18 +312,7 @@ class AsyncHumanEngine:
         self.y = float(y)
 
     async def scroll_by(self, dx: float, dy: float) -> None:
-        rem_x, rem_y = float(dx), float(dy)
-        while abs(rem_x) > 1.0 or abs(rem_y) > 1.0:
-            step_y = 0.0
-            if abs(rem_y) > 1.0:
-                mag = min(abs(rem_y), self.cfg.scroll_notch_px * self.rng.uniform(0.8, 1.4))
-                step_y = math.copysign(mag, rem_y)
-                rem_y -= step_y
-            step_x = 0.0
-            if abs(rem_x) > 1.0:
-                mag = min(abs(rem_x), self.cfg.scroll_notch_px * self.rng.uniform(0.8, 1.3))
-                step_x = math.copysign(mag, rem_x)
-                rem_x -= step_x
+        for step_x, step_y in _wheel_notches(float(dx), float(dy), self.cfg.scroll_notch_px):
             await self.raw_mouse.wheel(step_x, step_y)
             await self._sleep_ms(self.rng.uniform(self.cfg.scroll_step_ms_min, self.cfg.scroll_step_ms_max))
 

@@ -65,6 +65,15 @@ class PythonSdkUnitTest(unittest.TestCase):
         self.assertFalse(hasattr(cfg, "scroll_burst_pause_ms_min"))
         self.assertFalse(hasattr(cfg, "scroll_overshoot_chance"))
 
+    def test_wheel_notches_are_whole_windows_notches(self) -> None:
+        from kuromium.human.engine import _wheel_notches
+
+        self.assertEqual(_wheel_notches(0.0, 240.0, 100.0), [(0.0, 100.0)] * 2)
+        self.assertEqual(_wheel_notches(0.0, 250.0, 100.0), [(0.0, 100.0)] * 3)
+        self.assertEqual(_wheel_notches(0.0, -30.0, 100.0), [(0.0, -100.0)])
+        self.assertEqual(_wheel_notches(0.5, 1.0, 100.0), [])
+        self.assertEqual(_wheel_notches(-160.0, 90.0, 100.0), [(0.0, 100.0), (-100.0, 0.0), (-100.0, 0.0)])
+
     def test_cdp_sync_and_async_wrappers(self) -> None:
         sync_cdp = _FakeSyncCDP()
         wrapper = kuromium.KuromiumCDP(sync_cdp)
