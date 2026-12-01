@@ -53,6 +53,10 @@ struct KUROMIUM_EXPORT KuromiumPersona {
   uint8_t device_class = 0;         // 0 desktop, 1 laptop.
   uint8_t office_fonts = 1;         // Microsoft Office font pack installed.
   uint8_t windows_hello = 1;        // Windows Hello configured (WebAuthn UVPAA).
+  // Derived from the Windows version: how Windows Hello protects its keys,
+  // which selects the Windows Hello AAGUID a site sees on a new passkey.
+  // 0 VBS hardware (Windows 11), 1 TPM hardware (Windows 10), 2 software.
+  uint8_t hello_key_protection = 0;
   uint8_t has_webcam = 1;
   uint8_t bluetooth_available = 1;
   uint8_t font_mode_real = 0;       // 1: real Windows fonts (KUROMIUM_FONT_DIR), 0: compat.
@@ -132,6 +136,9 @@ struct KUROMIUM_EXPORT KuromiumPersona {
   std::string_view OsFamily() const;
   std::string_view OsBuild() const;
   std::string_view UiLocale() const;
+  // "vbs" | "tpm" | "software" and the matching Windows Hello AAGUID.
+  std::string_view HelloKeyProtection() const;
+  std::string_view WebAuthnAaguid() const;
   std::string_view UaString() const;
   std::string_view UaPlatform() const;
   std::string_view UaPlatformVersion() const;

@@ -4,6 +4,24 @@ All notable changes to Kuromium are documented here. Detailed per-milestone upst
 
 ## [Unreleased]
 
+### Added
+- **Windows Hello passkeys**: Windows personas answer WebAuthn with a Windows Hello platform
+  authenticator, so a reported UVPAA is backed by a working `create()` / `get()` instead of a
+  request that never settles in headless mode. Platform attachment, `["internal"]` transports,
+  `"none"` attestation keeping the Windows Hello AAGUID of the persona's key protection (new derived
+  `helloKeyProtection` / `webauthnAaguid`: VBS on Windows 11, TPM on Windows 10, Microsoft's defaults), flags `UP|UV(|AT)` with `BE=BS=0`,
+  ES256/RS256 keys, a counter starting at 0, and a human-timed simulated PIN prompt. Chrome's own
+  WebAuthn UI is off for these contexts, as on Windows. New `Kuromium.passkey*` CDP domain and
+  `attach_passkeys` / `attachPasskeys` SDK helpers: callers keep credentials in their own store
+  (saved before the page sees a result, reloaded on attach, bound to the persona's device), answer
+  prompts themselves (`intercept`) or let the policy answer (`get()` approved, `create()` only with
+  `allowCreate`), and complete autofill sign-in with `selectAutofill()`. The simulated dialog
+  matches Windows 11 with Chrome: it opens 1–2.5 s after the call and, in real-lifecycle mode, takes
+  the foreground (`blur`, page still visible) and returns it (`focus`) just before the promise
+  settles; a page abort settles the promise but leaves the dialog up, and new requests fail at once
+  until it is dismissed. `Kuromium.passkeyRequest` reports what the RP asked for (attestation, UV,
+  algorithms, extensions). Guarded by `tests/verify_passkeys.py`.
+
 ### Fixed
 - The application locale now follows `uiLocale` (the Windows display language) instead of the first
   entry of `languages`, as in Chrome on Windows: browser UI strings (for example the

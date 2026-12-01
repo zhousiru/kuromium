@@ -1,0 +1,134 @@
+From 0b3ddcfc983638a18e1b123aee5e5852aab33a41 Mon Sep 17 00:00:00 2001
+From: Kuromium Builder <builder@kuromium.local>
+Date: Tue, 1 Dec 2026 20:08:53 +0800
+Subject: [PATCH] Add Windows Hello platform authenticator hooks: Kuromium
+ platform discovery and disabled Chrome WebAuthn UI for Windows personas,
+ Kuromium.passkey* CDP routing with an event sink, per-context passkey cleanup
+
+---
+ content/browser/BUILD.gn                      |  1 +
+ content/browser/browser_context.cc            |  2 ++
+ content/browser/devtools/devtools_session.cc  |  9 ++++++-
+ .../webauth/authenticator_common_impl.cc      | 26 +++++++++++++++++++
+ 4 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+index 171b3f9b46..886ded70b8 100644
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -206,6 +206,7 @@ source_set("browser") {
+     "//components/url_matcher",
+     "//components/url_pattern",
+     "//components/kuromium",
++    "//components/kuromium:passkeys",
+     "//components/variations",
+     "//components/variations/net",
+     "//components/version_info",
+diff --git a/content/browser/browser_context.cc b/content/browser/browser_context.cc
+index 0b40fe80ee..79eae58441 100644
+--- a/content/browser/browser_context.cc
++++ b/content/browser/browser_context.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/public/browser/browser_context.h"
++#include "components/kuromium/passkeys.h"
+ #include "components/kuromium/shared_state.h"
+ 
+ #include <stddef.h>
+@@ -108,6 +109,7 @@ BrowserContext::~BrowserContext() {
+                   ChromeTrackEvent::kChromeBrowserContext, *this);
+ 
+   kuromium::RemoveContextPersona(this);
++  kuromium::passkeys::RemoveContext(this);
+   impl_.reset();
+ }
+ 
+diff --git a/content/browser/devtools/devtools_session.cc b/content/browser/devtools/devtools_session.cc
+index 8b11500250..973fc57ec6 100644
+--- a/content/browser/devtools/devtools_session.cc
++++ b/content/browser/devtools/devtools_session.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "content/browser/devtools/devtools_session.h"
+ #include "components/kuromium/cdp_handler.h"
++#include "components/kuromium/passkeys.h"
+ #include "components/kuromium/tab_lifecycle.h"
+ #include "content/public/browser/web_contents.h"
+ 
+@@ -409,7 +410,13 @@ void DevToolsSession::DispatchProtocolMessageInternal(
+           }
+           return wc;
+         };
+-        if (kuromium::MaybeHandleTabLifecycleCommand(json_in, resolve,
++        if (kuromium::passkeys::MaybeHandleCdpCommand(
++                json_in, ctx_key, this,
++                base::BindRepeating(
++                    &DevToolsSession::DispatchProtocolMessageToClient,
++                    weak_factory_.GetWeakPtr()),
++                &json_resp) ||
++            kuromium::MaybeHandleTabLifecycleCommand(json_in, resolve,
+                                                      &json_resp) ||
+             kuromium::MaybeHandleCdpJsonCommand(json_in, ctx_key, &json_resp)) {
+           std::vector<uint8_t> cbor_resp;
+diff --git a/content/browser/webauth/authenticator_common_impl.cc b/content/browser/webauth/authenticator_common_impl.cc
+index 9e4649349b..7b0348e531 100644
+--- a/content/browser/webauth/authenticator_common_impl.cc
++++ b/content/browser/webauth/authenticator_common_impl.cc
+@@ -57,6 +57,7 @@
+ #include "content/browser/webauth/virtual_authenticator.h"
+ #include "content/browser/webauth/virtual_authenticator_manager_impl.h"
+ #include "content/browser/webauth/virtual_fido_discovery_factory.h"
++#include "components/kuromium/passkeys.h"
+ #include "content/browser/webauth/webauth_request_security_checker_impl.h"
+ #include "content/public/browser/authenticator_common.h"
+ #include "content/public/browser/authenticator_request_client_delegate.h"
+@@ -900,6 +901,14 @@ std::unique_ptr<AuthenticatorRequestClientDelegate>
+ AuthenticatorCommonImpl::MaybeCreateRequestDelegate() {
+   RenderFrameHostImpl* const render_frame_host_impl =
+       static_cast<RenderFrameHostImpl*>(GetRenderFrameHost());
++  // Windows personas: Windows draws the WebAuthn dialog, not Chrome.
++  if (!AuthenticatorEnvironment::GetInstance()
++           ->MaybeGetVirtualAuthenticatorManager(
++               render_frame_host_impl->frame_tree_node()) &&
++      kuromium::passkeys::IsActiveForContext(
++          render_frame_host_impl->GetBrowserContext())) {
++    DisableUI();
++  }
+   std::unique_ptr<AuthenticatorRequestClientDelegate> delegate =
+       GetContentClient()->browser()->GetWebAuthenticationRequestDelegate(
+           render_frame_host_impl);
+@@ -968,6 +977,14 @@ void AuthenticatorCommonImpl::StartMakeCredentialRequest(
+       discovery_factory()->IsTestOverride()
+           ? std::vector<std::unique_ptr<device::FidoDiscoveryBase>>()
+           : req_state_->request_delegate->CreatePlatformDiscoveries();
++  if (!discovery_factory()->IsTestOverride()) {
++    const GlobalRenderFrameHostId frame = GetRenderFrameHost()->GetGlobalId();
++    kuromium::passkeys::MaybeAddPlatformDiscovery(
++        GetBrowserContext(), frame.child_id.GetUnsafeValue(),
++        frame.frame_routing_id,
++        make_credential_options->is_passkey_upgrade_request,
++        &platform_discoveries);
++  }
+   req_state_->request_handler =
+       std::make_unique<device::MakeCredentialRequestHandler>(
+           discovery_factory(), std::move(platform_discoveries), transports,
+@@ -1041,6 +1058,15 @@ void AuthenticatorCommonImpl::StartGetAssertionRequest(
+       discovery_factory()->IsTestOverride()
+           ? std::vector<std::unique_ptr<device::FidoDiscoveryBase>>()
+           : req_state_->request_delegate->CreatePlatformDiscoveries();
++  if (!discovery_factory()->IsTestOverride()) {
++    const Mediation mediation = req_state_->mediation_.value_or(Mediation::MODAL);
++    const GlobalRenderFrameHostId frame = GetRenderFrameHost()->GetGlobalId();
++    kuromium::passkeys::MaybeAddPlatformDiscovery(
++        GetBrowserContext(), frame.child_id.GetUnsafeValue(),
++        frame.frame_routing_id,
++        mediation != Mediation::MODAL && mediation != Mediation::IMMEDIATE,
++        &platform_discoveries);
++  }
+   auto request_handler = std::make_unique<device::GetAssertionRequestHandler>(
+       discovery_factory(), std::move(platform_discoveries),
+       std::move(transports), *ctap_get_assertion_request,
+-- 
+2.55.0
+

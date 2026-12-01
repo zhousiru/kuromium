@@ -26,7 +26,7 @@ All 19 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with
 
 ---
 
-## 2. Ordered Upstream Hook Patches (`patches/series`, 19 Patches)
+## 2. Ordered Upstream Hook Patches (`patches/series`, 20 Patches)
 
 | # | Patch File | Target Repo | Summary |
 |---:|---|---|---|
@@ -49,6 +49,13 @@ All 19 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with
 | 17 | `11-humanize-sdk/0001-cdp-kuromium-control-and-context-isolation.patch` | `chromium/src` | Custom `Kuromium.*` CDP command interceptor in `DevToolsSession` bound to per-`BrowserContext` shared-memory slot; `WebContentsImpl` main-frame commit sets the sticky first-navigation flag, `~BrowserContext` drops the context's slot |
 | 18 | `12-windows-coherence/0001-webgpu-bluetooth-webauthn-and-directwrite-font-metrics.patch` | `chromium/src` | Windows rules: WebGPU `bgra8unorm` canvas format, `navigator.bluetooth` availability/chooser from roots, WebAuthn per-platform capabilities (UVPAA, hybrid, passkey platform, conditional get, payment), Windows UA sheet (no `linux.css`), DirectWrite text metrics (`avgCharWidth` from `x`, subpixel positioning at any DSF, no Linux ascent/descent borrow) |
 | 19 | `13-tab-lifecycle/0001-native-tab-lifecycle.patch` | `chromium/src` | `DevToolsSession` routes tab lifecycle commands and drops focus emulation in real-lifecycle mode; headless Ozone restores a minimized window when it is activated; `ChromeBrowserMainExtraPartsViews` installs the tab lifecycle delegate |
+| 20 | `14-passkeys/0001-windows-hello-platform-authenticator.patch` | `chromium/src` | Windows Hello platform authenticator for Windows personas: `AuthenticatorCommonImpl` adds the Kuromium platform discovery (with the requesting frame, whose window the simulated Windows dialog takes the foreground from) to make-credential/get-assertion requests and disables Chrome's WebAuthn UI for those contexts (not for the DevTools virtual environment); `DevToolsSession` routes `Kuromium.passkey*` commands with an event sink; `~BrowserContext` drops the context's passkeys; `content/browser` depends on `//components/kuromium:passkeys` |
+
+**Coupled patches** (ship or drop together; each pair is guarded by one suite):
+
+- **12 + 14** — 12 reports the Windows Hello capabilities from the persona (`isUserVerifyingPlatformAuthenticatorAvailable()`, `getClientCapabilities()`), 14 makes them true (a working Windows Hello authenticator). 12 without 14 brings back `create()` / `get()` that never settle in headless mode. Guard: `tests/verify_passkeys.py`.
+- **13 + 14** — the simulated Windows Hello dialog takes the window's foreground through the tab lifecycle delegate (`kuromium::NotifySystemDialog`); without 13 (or outside real-lifecycle mode) the page keeps focus during the dialog. Guard: `tests/verify_passkeys.py` (dialog section).
+- **11 + 13 + 14** — the `Kuromium.*` CDP routing in `DevToolsSession` is extended by each; keep their hunks in series order.
 
 ---
 

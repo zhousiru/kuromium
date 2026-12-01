@@ -241,6 +241,21 @@ invariants:
       conditionalGet, extension:payment); every other getClientCapabilities() entry is
       Chromium's own.
 
+  - id: windows-hello-passkeys
+    status: enforced
+    guard: tests/verify_passkeys.py
+    rule: >-
+      A Windows persona's UVPAA is backed by a Windows Hello platform authenticator: create()/get()
+      settle (never hang), with platform attachment, ["internal"] transports, "none" attestation
+      keeping the Windows Hello AAGUID of the persona's key protection, flags UP|UV(|AT) with
+      BE=BS=0, ES256/RS256 keys, a counter starting at 0 that never decreases, and human-timed
+      prompts. The dialog behaves as on Windows: in real-lifecycle mode it takes the foreground
+      (blur, still visible) and gives it back (focus) before the promise settles; a page abort
+      settles the promise but leaves the dialog up, and new requests fail at once until it closes. No Windows Hello or no matching passkey ends in NotAllowedError; an excluded
+      credential in InvalidStateError. Attaching passkeys changes no capability. Credentials
+      reach the page only after the caller stored them, and records bound to another device are
+      refused.
+
   - id: permission-prompts-pending
     status: enforced
     guard: tests/verify_windows_coherence.py::permissions

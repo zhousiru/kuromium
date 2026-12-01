@@ -207,6 +207,17 @@ void DeriveSoftwareRoots(KuromiumPersona* p) {
       laptop ? 1 : (Draw(p->seed, 0x42544C45ULL) < 50 ? 1 : 0);
   p->office_fonts = Draw(p->seed, 0x4F464649ULL) < 75 ? 1 : 0;
   p->windows_hello = Draw(p->seed, 0x48454C4FULL) < 90 ? 1 : 0;
+  // Windows Hello key protection (passkey AAGUID). Microsoft lists three
+  // Windows Hello authenticators: VBS hardware (9ddd1817-...), TPM hardware
+  // (08987058-...) and software (6028b017-...). No install-base split is
+  // published, so this follows the defaults: Windows 11 requires TPM 2.0 and
+  // turns VBS / memory integrity on by default, Windows 10 keeps TPM keys
+  // without VBS.
+  {
+    int build = 0;
+    base::StringToInt(p->OsBuild(), &build);
+    p->hello_key_protection = build >= 22000 ? 0 : 1;
+  }
   p->prefers_dark_mode = Draw(p->seed, 0x4441524BULL) < 33 ? 1 : 0;
   // Battery: desktops report AC/full; laptops follow BrowserForge's mix
   // (~45% full on AC, 25% charging, 30% discharging).
@@ -363,6 +374,26 @@ std::string BuildAcceptLanguageHeader(std::string_view languages) {
 std::string_view KuromiumPersona::OsFamily() const { return FieldView(os_family); }
 std::string_view KuromiumPersona::OsBuild() const { return FieldView(os_build); }
 std::string_view KuromiumPersona::UiLocale() const { return FieldView(ui_locale); }
+std::string_view KuromiumPersona::HelloKeyProtection() const {
+  switch (hello_key_protection) {
+    case 1:
+      return "tpm";
+    case 2:
+      return "software";
+    default:
+      return "vbs";
+  }
+}
+std::string_view KuromiumPersona::WebAuthnAaguid() const {
+  switch (hello_key_protection) {
+    case 1:
+      return "08987058-cadc-4b81-b6e1-30de50dcbe96";  // Windows Hello Hardware
+    case 2:
+      return "6028b017-b1d4-4c02-b4b3-afcdafc96bb2";  // Windows Hello Software
+    default:
+      return "9ddd1817-af5a-4672-a2b9-3e3dd95000a9";  // Windows Hello VBS Hardware
+  }
+}
 std::string_view KuromiumPersona::UaString() const { return FieldView(ua_string); }
 std::string_view KuromiumPersona::UaPlatform() const { return FieldView(ua_platform); }
 std::string_view KuromiumPersona::UaPlatformVersion() const { return FieldView(ua_platform_version); }

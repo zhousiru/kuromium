@@ -25,6 +25,7 @@ DEFAULT_SUITES: list[tuple[str, str]] = [
     ("invariants", "verify_invariants.py"),
     ("humanize", "verify_humanize.py"),
     ("windows_coherence", "verify_windows_coherence.py"),
+    ("passkeys", "verify_passkeys.py"),
 ]
 
 OPTIONAL_SUITES: dict[str, str] = {

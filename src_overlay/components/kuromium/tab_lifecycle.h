@@ -53,9 +53,22 @@ class KUROMIUM_EXPORT TabLifecycleDelegate {
   // Web Locks, ...), and unfrozen when it becomes visible.
   virtual std::string SetFreezingVote(void* web_contents, bool vote) = 0;
   virtual void Describe(void* web_contents, base::DictValue* out) = 0;
+  // A system dialog (the Windows Hello prompt) over the window holding the
+  // frame took the foreground (|shown|), or closed and gave it back.
+  virtual void SetSystemDialog(int child_id,
+                               int frame_routing_id,
+                               bool shown) = 0;
 };
 
 KUROMIUM_EXPORT void SetTabLifecycleDelegate(TabLifecycleDelegate* delegate);
+
+// Real-lifecycle mode only (elsewhere Playwright's focus emulation keeps every
+// page focused): the window of the frame loses the foreground while a system
+// dialog is shown (the page gets `blur`, stays visible) and gets it back when
+// the dialog closes.
+KUROMIUM_EXPORT void NotifySystemDialog(int child_id,
+                                        int frame_routing_id,
+                                        bool shown);
 
 // Resolves a CDP targetId ("" = the session's own target) to a
 // content::WebContents* the session may control, or nullptr. A window is

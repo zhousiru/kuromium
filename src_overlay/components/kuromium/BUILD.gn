@@ -57,3 +57,25 @@ source_set("browser") {
     "//ui/views",
   ]
 }
+
+# Windows Hello platform authenticator and the Kuromium.passkey* CDP domain.
+# Linked into //content/browser (WebAuthn and DevTools hooks); depends only on
+# //device/fido, never on content, so the hooks add no dependency cycle.
+source_set("passkeys") {
+  visibility = [ "*" ]
+  sources = [
+    "hello_authenticator.cc",
+    "hello_authenticator.h",
+    "passkey_vault.cc",
+    "passkey_vault.h",
+    "passkeys.cc",
+    "passkeys.h",
+  ]
+  public_deps = [ "//device/fido" ]
+  deps = [
+    ":kuromium",
+    "//base",
+    "//crypto",
+    "//third_party/inspector_protocol:crdtp",
+  ]
+}

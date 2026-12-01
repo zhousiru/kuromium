@@ -7,8 +7,10 @@
 
 #include "components/kuromium/tab_lifecycle_browser.h"
 
+#include <algorithm>
 #include <optional>
 #include <set>
+#include <vector>
 
 #include "base/auto_reset.h"
 #include "base/memory/weak_ptr.h"
@@ -21,6 +23,7 @@
 #include "components/performance_manager/public/performance_manager.h"
 #include "base/functional/bind.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_view_host.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_iterator.h"
@@ -297,6 +300,49 @@ class BrowserTabLifecycleDelegate : public TabLifecycleDelegate {
       out->Set("cannotFreezeReasons", std::move(reasons));
     }
   }
+
+  void SetSystemDialog(int child_id, int frame_routing_id, bool shown) override {
+    content::RenderFrameHost* rfh =
+        content::RenderFrameHost::FromID(child_id, frame_routing_id);
+    content::WebContents* contents =
+        rfh ? content::WebContents::FromRenderFrameHost(rfh) : nullptr;
+    aura::Window* top = contents ? contents->GetTopLevelNativeWindow() : nullptr;
+    views::Widget* widget =
+        top ? views::Widget::GetWidgetForNativeWindow(top) : nullptr;
+    std::erase_if(taken_, [](const auto& w) { return !w; });
+    if (!widget) {
+      return;
+    }
+    if (shown) {
+      // The dialog is a separate top-level window: Chrome's window stays
+      // visible but is no longer the foreground one.
+      if (widget->IsActive()) {
+        taken_.push_back(widget->GetWeakPtr());
+        widget->Deactivate();
+      }
+      return;
+    }
+    auto it = std::ranges::find_if(
+        taken_, [&](const auto& w) { return w.get() == widget; });
+    if (it == taken_.end()) {
+      return;
+    }
+    taken_.erase(it);
+    // Give the foreground back unless the caller moved it meanwhile (window
+    // minimized, or another window of the identity activated).
+    if (widget->IsMinimized() || widget->IsActive()) {
+      return;
+    }
+    for (views::Widget* other : BrowserWidgetsOf(contents->GetBrowserContext())) {
+      if (other != widget && other->IsActive()) {
+        return;
+      }
+    }
+    widget->Activate();
+  }
+
+ private:
+  std::vector<base::WeakPtr<views::Widget>> taken_;
 };
 
 }  // namespace

@@ -96,6 +96,13 @@ away from its upstream default; never pin partial experiments or internals. Like
 per-platform WebAuthn entries (`AuthenticatorCommonImpl::GetClientCapabilities`) and the
 Windows voice timeline against the new milestone.
 
+The Windows Hello authenticator (`components/kuromium/hello_authenticator.*`) implements
+`device::FidoAuthenticator` directly: on each upgrade diff `device/fido/fido_authenticator.h`,
+`fido_request_handler_base.cc` (platform discoveries, `GetPlatformCredentialInfoForRequest`), the
+make-credential / get-assertion status mappings in `authenticator_common_impl.cc`, and the
+attestation-erasure rule for platform authenticators (AAGUID kept with `attestation: "none"`), then
+run `tests/verify_passkeys.py`.
+
 GN out dirs are per milestone (`out/<profile>-m<major>`), so `main` (stable) and `beta`
 keep separate incremental builds in one workspace.
 

@@ -41,7 +41,7 @@ Follow [docs/UPGRADING_CHROMIUM.md](docs/UPGRADING_CHROMIUM.md):
 ### Adding or Modifying Features
 1. Implement core logic in `src_overlay/components/kuromium/` (or `sdk/`).
 2. Add or update the corresponding rule in `ci/invariants.yml` and local `http://localhost` assertion in `tests/verify_invariants.py` (or the relevant `tests/verify_*.py`).
-3. Verify offline with `python3 tests/run_all.py --binary <path>` (all 5 core suites run locally against loopback HTTP servers with no external dependencies).
+3. Verify offline with `python3 tests/run_all.py --binary <path>` (all 6 core suites run locally against loopback HTTP servers with no external dependencies).
 
 ## Key References
 

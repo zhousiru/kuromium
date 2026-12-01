@@ -35,6 +35,8 @@ base::DictValue PersonaToDict(const KuromiumPersona& p) {
   d.Set("deviceClass", p.device_class ? "laptop" : "desktop");
   d.Set("officeFonts", p.office_fonts != 0);
   d.Set("windowsHello", p.windows_hello != 0);
+  d.Set("helloKeyProtection", std::string(p.HelloKeyProtection()));
+  d.Set("webauthnAaguid", std::string(p.WebAuthnAaguid()));
   d.Set("hasWebcam", p.has_webcam != 0);
   d.Set("bluetoothAvailable", p.bluetooth_available != 0);
   d.Set("fontMode", p.font_mode_real ? "real" : "compat");

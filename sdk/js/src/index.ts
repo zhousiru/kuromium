@@ -29,6 +29,16 @@ export {
   resolveHumanConfig,
 };
 export type { CdpLike, HumanConfig, HumanPreset, PatchOptions, SelectorInspection };
+export { Passkeys, attachPasskeys } from "./passkeys.ts";
+export type {
+  PasskeyInfo,
+  PasskeyOptions,
+  PasskeyRecord,
+  PasskeyRequest,
+  PasskeyRequestEnded,
+  PasskeyRequestKind,
+  PasskeyStore,
+} from "./passkeys.ts";
 
 export type GpuMode = "swiftshader" | "hardware" | "auto";
 

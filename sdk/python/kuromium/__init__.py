@@ -47,9 +47,23 @@ from .launcher import (
     stealth_screenshot,
     stealth_screenshot_async,
 )
+from .passkeys import (
+    AsyncPasskeys,
+    MemoryPasskeyStore,
+    Passkeys,
+    PasskeyStore,
+    attach_passkeys,
+    attach_passkeys_async,
+)
 from .widevine import resolve_widevine_cdm_dir, seed_widevine_hint
 
 __all__ = [
+    "MemoryPasskeyStore",
+    "PasskeyStore",
+    "Passkeys",
+    "attach_passkeys",
+    "AsyncPasskeys",
+    "attach_passkeys_async",
     "AsyncKuromiumCDP",
     "KuromiumCDP",
     "get_persona",

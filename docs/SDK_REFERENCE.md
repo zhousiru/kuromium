@@ -97,6 +97,25 @@ Every command operates strictly on the caller's `BrowserContext` shared-memory s
 | `Kuromium.setFreezingVote` | `{ vote: boolean, targetId? }` | Tab lifecycle snapshot. Performance-manager freezing vote (as for a collapsed tab group); Chrome's freezing policy decides |
 | `Kuromium.getTabLifecycle` | `{ targetId? }` | `{ visibility, windowState, freezingVote, frozen, cannotFreezeReasons }` |
 | `Kuromium.humanScrollPlan` | `{ deltaY, seed? }` | `{ steps: [{ deltaY, dtMs }, ...] }`: one-notch (±100 px) wheel steps, `deltaY` rounded to whole notches |
+| `Kuromium.passkeyConfigure` | `{ allowCreate?, intercept?, persist?, ackTimeoutMs?, timing?: "human" \| "fast", events? }` | `{ available, aaguid, keyProtection, deviceBinding, credentials, policy }`. Sets the context's Windows Hello policy (only the given keys change) and subscribes this session to the passkey events |
+| `Kuromium.passkeyInfo` | `{}` | Same shape as `passkeyConfigure` |
+| `Kuromium.passkeyAdd` | `{ records: PasskeyRecord[] }` | `{ added, rejected: [{ credentialId, reason }] }`; `reason`: `bindingMismatch`, `unavailable`, `invalid`, `invalidKey`, `unsupportedAlgorithm`. A known credential keeps the higher `signCount` |
+| `Kuromium.passkeyList` | `{ rpId? }` | `{ records }` without private keys |
+| `Kuromium.passkeyRemove` | `{ credentialIds }` | `{ removed }` |
+| `Kuromium.passkeyResolve` | `{ requestId, action: "approve" \| "cancel", credentialId? }` | Answers a simulated Windows Hello dialog, or dismisses one left open after its request ended |
+| `Kuromium.passkeySelectAutofill` | `{ credentialId?, requestId? }` | `{ requestId }`: the user picks a passkey from the autofill list of a pending conditional `get()` |
+| `Kuromium.passkeyAck` | `{ requestId, ok }` | Confirms (or refuses) a `passkeyPersist`; the page sees the result only after `ok: true` |
+
+Passkey events (sessions that called `passkeyConfigure`): `Kuromium.passkeyRequest`
+`{ requestId, kind, rpId, user?, candidates, options, awaiting }` (`kind`: `create`, `get`, `conditionalGet`,
+`excluded`, `unavailable`, `conditionalCreate`, `busy`; `options`: what the RP asked for — `attestation`,
+`userVerification`, `residentKey`, `authenticatorAttachment`, `algorithms`, `excludeCredentials` /
+`allowCredentials` counts, `extensions`), `Kuromium.passkeyPersist` `{ requestId, op: "create" \| "assert", record }`,
+`Kuromium.passkeyRequestEnded` `{ requestId, outcome: "success" \| "cancelled" \| "excluded" \| "aborted", dialogOpen, credentialId? }`,
+`Kuromium.passkeyDialogClosed` `{ requestId }` (a dialog left open after its request ended was dismissed).
+
+`PasskeyRecord`: `{ version: 1, rpId, credentialId, userHandle, userName, userDisplayName, algorithm, privateKey?,
+signCount, aaguid, deviceBinding, createdAt, lastUsedAt? }` (binary fields base64url, times in ms since the Unix epoch).
 
 Python wrapper:
 
@@ -134,3 +153,60 @@ Exports mirror the Python SDK:
 - `inspectInIsolatedWorld(cdp, selector, page?, frame?)` / `humanMove` / `humanClick` / `humanScroll` / `humanFill` / `humanType`
 - `humanScrollPlan(cdp, deltaY, seed?)` / `humanTypePlan(cdp, text, seed?)`
 - `stealthScreenshot(page, opts)` / `verifyEd25519Manifest(manifestPath, sigPath, publicKeyPem)`
+- `attachPasskeys(context, { store?, allowCreate?, intercept?, ackTimeoutMs?, timing? })` → `Passkeys` (`on("request" | "ended")`, `approve`, `cancel`, `selectAutofill`, `list`, `add`, `remove`, `configure`); see §5
+
+---
+
+## 5. Windows Hello passkeys
+
+Windows personas answer WebAuthn with a Windows Hello platform authenticator (as Chrome on Windows
+hands requests to `webauthn.dll`), so `isUserVerifyingPlatformAuthenticatorAvailable()` /
+`getClientCapabilities()` and the actual `create()` / `get()` agree. Chrome's own WebAuthn UI is off
+for these contexts, as on Windows, where the OS draws the dialog.
+
+| Surface | Value |
+|---|---|
+| Attachment / transports | `"platform"` / `["internal"]` |
+| Attestation | `fmt: "none"`, empty `attStmt`; AAGUID kept (Chrome keeps it for platform authenticators) |
+| AAGUID | Windows Hello authenticator of the persona's key protection (`helloKeyProtection`, from the Windows version: Windows 11 → `vbs`, Windows 10 → `tpm`; no install-base split is published, so the defaults are used): `vbs` → `9ddd1817-af5a-4672-a2b9-3e3dd95000a9`, `tpm` → `08987058-cadc-4b81-b6e1-30de50dcbe96`, `software` → `6028b017-b1d4-4c02-b4b3-afcdafc96bb2`) |
+| Flags | create `UP|UV|AT` (0x45), get `UP|UV` (0x05); `BE = BS = 0` (device-bound) |
+| Keys | ES256 or RS256, first supported in the RP's `pubKeyCredParams`; 32-byte credential ID; always discoverable (`credProps.rk = true`) |
+| Counter | 0 at creation, +1 per assertion, never decreases |
+| Prompt | Simulated Windows Hello dialog: opens 1.1–2.5 s after the call, then the user answers (PIN ≈ 1.5–3.5 s; create shows "Save passkey ‥ Continue" first, ≈ 2.5–6 s); `timing: "fast"` for tests |
+| Foreground (real-lifecycle mode) | The dialog takes the foreground: the page gets `blur` (stays visible, no `visibilitychange`); when it closes the page gets `focus`, then the promise settles (measured on Windows 11 25H2: focus ≈ 40 ms after the user's click, settle ≈ 2 ms later). In the default mode Playwright's focus emulation keeps pages focused, as for any other blur source |
+| Page abort / navigation / timeout while the dialog is up | The promise settles at once; the dialog stays until dismissed (human pause, or `cancel()` on its request id with `intercept`); meanwhile new requests fail at once with `NotAllowedError` (`kind: "busy"`) |
+| No Windows Hello (`windowsHello: false`), no matching passkey | The dialog is dismissed after a pause: `NotAllowedError` |
+| `excludeCredentials` hit | `InvalidStateError` |
+| Conditional `get()` (autofill), and any other non-modal mediation (e.g. ambient) | Pending until `selectAutofill()` |
+| `mediation: "immediate"` | Chrome's immediate timeout ends it with `NotAllowedError` (as when no local passkey is found): Chrome's own UI, which would cancel that timeout, is off |
+| Conditional `create()` (passkey upgrade) | Nothing is shown; ends with the page's timeout |
+
+Default answers: `get()` with a matching passkey is approved; `create()` is declined unless
+`allowCreate`; with `intercept` every request waits for `approve()` / `cancel()`.
+
+Persistence: credentials live in browser memory only. With a store, a new passkey (including its
+PKCS#8 private key) and every counter change go to `store.save()` before the page sees the result; a
+failed save ends the request with `NotAllowedError` and nothing is kept. On attach the store's
+records are loaded back. A record is bound to the persona's device (`deviceBinding`: seed, device
+catalog entry, Windows build, key protection) and is refused on another device, as a Windows Hello
+key cannot leave its PC. Keep the store as secret as a password.
+
+```python
+from kuromium import attach_passkeys, MemoryPasskeyStore   # async: attach_passkeys_async
+
+store = MemoryPasskeyStore()            # or your own load()/save(record, op)/remove(id)
+pk = attach_passkeys(context, store=store, allow_create=True)
+pk.on("request", print)                 # every simulated Windows Hello dialog
+# conditional (autofill) sign-in: click the username field, then
+pk.select_autofill()
+```
+
+```ts
+import { attachPasskeys } from "kuromium";
+const pk = await attachPasskeys(context, { store, intercept: true });
+pk.on("request", (r) => askPerson(r).then((yes) => (yes ? pk.approve(r.requestId) : pk.cancel(r.requestId))));
+```
+
+Boundaries: `attestation: "direct"` still returns `"none"` (Windows Hello would return a TPM-signed
+statement that cannot be produced off-device); WebAuthn extensions beyond `credProps` (PRF,
+largeBlob, credBlob) are not offered by this authenticator.

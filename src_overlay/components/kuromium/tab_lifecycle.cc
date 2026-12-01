@@ -61,6 +61,12 @@ bool ShouldSwallowCdpMethod(std::string_view method) {
          method == "Emulation.setFocusEmulationEnabled";
 }
 
+void NotifySystemDialog(int child_id, int frame_routing_id, bool shown) {
+  if (g_delegate && NativeTabLifecycleEnabled()) {
+    g_delegate->SetSystemDialog(child_id, frame_routing_id, shown);
+  }
+}
+
 void SetTabLifecycleDelegate(TabLifecycleDelegate* delegate) {
   g_delegate = delegate;
 }
