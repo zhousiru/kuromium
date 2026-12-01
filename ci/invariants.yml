@@ -196,6 +196,15 @@ invariants:
       Windows, getVoices() is empty until the browser answers, the first voiceschanged carries the
       19 Google network voices and a second one, a few ms later, adds the OS voices.
 
+  - id: app-locale-follows-ui-locale
+    status: enforced
+    guard: tests/verify_windows_coherence.py::ui-locale-vs-languages
+    rule: >-
+      The application locale is the OS display language (uiLocale), as in Chrome on Windows with
+      the browser language left unchanged: browser UI strings (e.g. the <input type=file> button)
+      and the default Intl/ICU locale in windows and workers follow uiLocale, while
+      navigator.languages and Accept-Language follow the language list.
+
   - id: windows-core-fonts-present
     status: enforced
     guard: tests/verify_windows_coherence.py::fonts

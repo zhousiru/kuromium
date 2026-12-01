@@ -1,4 +1,4 @@
-From e49ac62eaf78bfc2d260a1418d25fc373e50c123 Mon Sep 17 00:00:00 2001
+From a5cf0edc6edefd1e8f806d94ca82b7df642c1b6d Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sun, 29 Nov 2026 01:13:20 +0800
 Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
@@ -16,7 +16,7 @@ Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
  .../core/input/pointer_event_manager.cc       |  8 ++
  .../core/scroll/scrollbar_theme_aura.cc       |  6 ++
  .../core/scroll/scrollbar_theme_fluent.cc     | 13 +++
- .../core/timezone/timezone_controller.cc      | 40 +++++++++
+ .../core/timezone/timezone_controller.cc      | 35 ++++++++
  .../core/timezone/timezone_controller.h       |  1 +
  .../blink/renderer/core/timing/memory_info.cc |  5 ++
  .../modules/battery/battery_manager.cc        | 20 +++++
@@ -30,7 +30,7 @@ Subject: [PATCH] Add Wave 4-5 invariants: WebRTC policy/stats,
  .../webgl/webgl2_rendering_context_base.cc    | 16 +++-
  .../webgl/webgl_rendering_context_base.cc     | 39 +++++++--
  .../renderer/modules/webgpu/gpu_adapter.cc    | 85 +++++++++++++++----
- 24 files changed, 471 insertions(+), 68 deletions(-)
+ 24 files changed, 466 insertions(+), 68 deletions(-)
 
 diff --git a/components/permissions/BUILD.gn b/components/permissions/BUILD.gn
 index f4086e03f0..0145bd1547 100644
@@ -432,7 +432,7 @@ index 09df9eab1f..781ee69a35 100644
  }
  
 diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.cc b/third_party/blink/renderer/core/timezone/timezone_controller.cc
-index 270c78bfd0..9f96a60bcc 100644
+index 270c78bfd0..c33e41e55b 100644
 --- a/third_party/blink/renderer/core/timezone/timezone_controller.cc
 +++ b/third_party/blink/renderer/core/timezone/timezone_controller.cc
 @@ -3,6 +3,8 @@
@@ -452,7 +452,7 @@ index 270c78bfd0..9f96a60bcc 100644
  }
  
  // static
-@@ -274,4 +277,41 @@ const String& TimeZoneController::GetHostTimezoneId() {
+@@ -274,4 +277,36 @@ const String& TimeZoneController::GetHostTimezoneId() {
  void TimeZoneController::ChangeTimeZoneForTesting(const String& timezone) {
    instance().OnTimeZoneChange(timezone);
  }
@@ -480,16 +480,11 @@ index 270c78bfd0..9f96a60bcc 100644
 +      }
 +    }
 +  }
-+  if (!kpersona.Languages().empty()) {
-+    std::string_view langs = kpersona.Languages();
-+    size_t comma = langs.find(',');
-+    std::string primary(comma == std::string_view::npos ? langs : langs.substr(0, comma));
-+    while (!primary.empty() && primary.front() == ' ') primary.erase(primary.begin());
-+    while (!primary.empty() && primary.back() == ' ') primary.pop_back();
-+    if (!primary.empty()) {
-+      UErrorCode err = U_ZERO_ERROR;
-+      icu::Locale::setDefault(icu::Locale::forLanguageTag(primary, err), err);
-+    }
++  if (!kpersona.UiLocale().empty()) {
++    // The default ICU/Intl locale follows the OS display language (uiLocale).
++    std::string ui_locale(kpersona.UiLocale());
++    UErrorCode err = U_ZERO_ERROR;
++    icu::Locale::setDefault(icu::Locale::forLanguageTag(ui_locale, err), err);
 +  }
 +}
 +

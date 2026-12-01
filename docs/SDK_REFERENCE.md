@@ -26,7 +26,7 @@
 | `browserforge` | `bool` | `False` | Deprecated and ignored: hardware is always sampled by the browser's single C++ sampler from the BrowserForge-derived catalog (`device_catalog.inc`) |
 | `persona` | `PersonaProfile \| dict \| None` | `None` | **Root variables only** (`seed`, `os`, `languages`, `uiLocale`, `timezone`, `devicePixelRatio`, `deviceClass`, `catalogIndex`, `officeFonts`, `windowsHello`, `hasWebcam`, `bluetoothAvailable`, …). Derived keys (`webglRenderer`, `hardwareConcurrency`, `screenWidth`, …) raise `ValueError` |
 | `timezone` | `str \| None` | `"America/New_York"` | IANA timezone synced across process `TZ`, Blink `TimeZoneController`, `Intl`, and Workers |
-| `languages` | `str \| None` | `"en-US,en"` | Comma-separated language list synced across `navigator.languages`, ICU locale, HTTP `Accept-Language`, `speechSynthesis`, and `KeyboardLayoutMap` |
+| `languages` | `str \| None` | `"en-US,en"` | Comma-separated language list synced across `navigator.languages`, HTTP `Accept-Language`, and the default `KeyboardLayoutMap`; also the default for `ui_locale` |
 | `webrtc_ip` | `str \| None` | `None` | Public exit IP substituted **only** on real STUN `srflx` candidates (never fabricates `srflx` without STUN) |
 | `geo` | `(lat, lon[, acc])` | `None` | Native C++ Geolocation override |
 | `geoip` | `bool` | `False` | Auto-resolve exit IP via proxy to populate `timezone`, `languages`, `webrtc_ip`, and `geo` |
@@ -37,7 +37,7 @@
 | `device_pixel_ratio` | `float \| None` | `1.0` | Persona DPR; values > 1 also force the real device scale factor so layout snaps like Windows Chrome |
 | `device_class` | `"desktop" \| "laptop" \| None` | sampled | Constrains the catalog entry (battery, Bluetooth, webcam follow it) |
 | `catalog_index` | `int \| None` | sampled | Pin an exact `device_catalog.inc` entry |
-| `ui_locale` | `str \| None` | from `languages` | Windows display language (system-ui font, Narrator voices, FOD fonts) |
+| `ui_locale` | `str \| None` | from `languages` | Windows display language: the application locale (browser UI strings such as the `<input type=file>` button, default `Intl`/ICU locale), system-ui font, Narrator voices, FOD fonts |
 | `office_fonts` / `windows_hello` / `webcam` / `bluetooth` | `bool \| None` | sampled | Software/hardware roots (Office font pack, Windows Hello, camera, Bluetooth adapter) |
 | `font_dir` | `str \| None` | `KUROMIUM_FONT_DIR` | Real Windows fonts directory → font mode `real` (no aliases); otherwise `compat` with bundled open fonts (approximate Latin metrics, no non-Latin scripts; a warning is emitted). Applied by the `kuromium` launcher wrapper: `ValueError` if `executable_path` is a bare `chrome` |
 | `sandbox` | `bool \| None` | auto | Chromium sandbox; auto-enabled when user namespaces work (`unshare -Ur`), otherwise `--no-sandbox` |
@@ -75,7 +75,7 @@ All `--kuromium-*` switches are consumed during browser startup into the `memfd`
 | `--kuromium-dpr=<f>` | `--kuromium-dpr=1.25` | Persona DPR (also forces the device scale factor) |
 | `--kuromium-device-class=<c>` | `--kuromium-device-class=laptop` | Catalog constraint |
 | `--kuromium-catalog-index=<n>` | `--kuromium-catalog-index=12` | Exact catalog entry |
-| `--kuromium-ui-locale=<loc>` | `--kuromium-ui-locale=ja-JP` | Windows display language |
+| `--kuromium-ui-locale=<loc>` | `--kuromium-ui-locale=ja-JP` | Windows display language (application locale: UI strings, default `Intl` locale) |
 | `--kuromium-office-fonts` / `--kuromium-windows-hello` / `--kuromium-webcam` / `--kuromium-bluetooth` `=<on\|off>` | `--kuromium-webcam=off` | Software/hardware roots |
 | `--kuromium-strip-automation-lifecycle` | — | Remove Playwright bfcache/throttling switches; acknowledge `Emulation.setFocusEmulationEnabled` without applying it |
 | `--kuromium-color-scheme=<mode>` | `--kuromium-color-scheme=dark` | `light` or `dark` |

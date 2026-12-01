@@ -1,4 +1,4 @@
-From 67d0b691b86d29d3e0d66828589d4075fb057c3c Mon Sep 17 00:00:00 2001
+From 261f9203fbf9f80a447a40df5534c1728a0fd774 Mon Sep 17 00:00:00 2001
 From: Kuromium <dev@kuromium.local>
 Date: Sat, 28 Nov 2026 19:35:19 +0800
 Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
@@ -6,11 +6,11 @@ Subject: [PATCH] Align CSS ActiveText, device-width/height media queries,
 
 ---
  content/renderer/BUILD.gn                     |  1 +
- content/renderer/renderer_main.cc             | 23 +++++++++++++
+ content/renderer/renderer_main.cc             | 14 ++++++++
  .../blink/renderer/core/css/media_values.cc   |  8 +++++
  .../renderer/core/layout/layout_theme.cc      | 32 +++++++++++++++++--
  .../linux/font_unique_name_lookup_linux.cc    | 31 +++++++++++++++---
- 5 files changed, 88 insertions(+), 7 deletions(-)
+ 5 files changed, 79 insertions(+), 7 deletions(-)
 
 diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
 index cf78814644..f7f6d2eebf 100644
@@ -25,7 +25,7 @@ index cf78814644..f7f6d2eebf 100644
      "//components/metrics:single_sample_metrics",
      "//components/performance_manager/scenario_api",
 diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
-index 3066ee6c66..8b1f7bf429 100644
+index 3066ee6c66..7c37bef719 100644
 --- a/content/renderer/renderer_main.cc
 +++ b/content/renderer/renderer_main.cc
 @@ -36,6 +36,7 @@
@@ -36,28 +36,19 @@ index 3066ee6c66..8b1f7bf429 100644
  #include "components/startup_metric_utils/renderer/startup_metric_utils.h"
  #include "content/child/memory_coordinator/child_memory_coordinator.h"
  #include "content/common/content_constants_internal.h"
-@@ -181,6 +182,28 @@ int RendererMain(MainFunctionParams parameters) {
+@@ -181,6 +182,19 @@ int RendererMain(MainFunctionParams parameters) {
    chromeos::system::EnableCoreSchedulingIfAvailable();
  #endif  // BUILDFLAG(IS_CHROMEOS)
  
 +  {
++    // Default ICU/Intl locale = the application locale, i.e. the OS display
++    // language (uiLocale), not navigator.languages[0].
 +    const auto kpersona = kuromium::GetPersona();
-+    if (kpersona.enabled && !kpersona.Languages().empty()) {
-+      std::string_view langs = kpersona.Languages();
-+      size_t comma = langs.find(',');
-+      std::string_view primary =
-+          (comma == std::string_view::npos) ? langs : langs.substr(0, comma);
-+      while (!primary.empty() && primary.front() == ' ') {
-+        primary.remove_prefix(1);
-+      }
-+      while (!primary.empty() && primary.back() == ' ') {
-+        primary.remove_suffix(1);
-+      }
-+      if (!primary.empty()) {
-+        if (auto lang_tag = base::i18n::GetLanguageTagFromString(primary)) {
-+          base::i18n::SetDefaultIcuLocale(
-+              base::i18n::DefaultIcuLocaleSetterKey(), *lang_tag);
-+        }
++    if (kpersona.enabled && !kpersona.UiLocale().empty()) {
++      if (auto lang_tag =
++              base::i18n::GetLanguageTagFromString(kpersona.UiLocale())) {
++        base::i18n::SetDefaultIcuLocale(
++            base::i18n::DefaultIcuLocaleSetterKey(), *lang_tag);
 +      }
 +    }
 +  }

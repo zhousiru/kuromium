@@ -27,11 +27,15 @@ PAGE = (b"<!doctype html><html><head><meta charset=utf-8><title>w</title></head>
         b"<button id=b>Button</button><div style='height:3000px'></div></body></html>")
 
 
+ACCEPT_LANGUAGE: list[str] = []
+
+
 class _H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
     def do_GET(self):
+        ACCEPT_LANGUAGE.append(self.headers.get("Accept-Language", ""))
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(PAGE)))
@@ -349,6 +353,44 @@ def main() -> int:
               f"core fonts present, Linux fonts hidden (Segoe={r['segoe']}, Consolas={r['consolas']}, Liberation={r['liberation']})")
         check(r["agency"] == bool(per["officeFonts"] and per["fontMode"] == "real"),
               f"Office font presence follows roots (Agency FB={r['agency']}, office={per['officeFonts']}, mode={per['fontMode']})")
+        b.close()
+
+        # --- ui-locale-vs-languages -------------------------------------------
+        # An en-US Windows with Japanese preferred site languages: Chrome's UI strings and the
+        # default Intl locale follow the display language; navigator.languages and
+        # Accept-Language follow the language list.
+        b = launch(seed=777, languages="ja-JP,ja,en-US,en", ui_locale="en-US")
+        pg = b.new_page()
+        pg.goto(url)
+        loc = pg.evaluate("""async () => {
+            document.body.insertAdjacentHTML('beforeend', '<input type=file id=f>');
+            const w = new Worker(URL.createObjectURL(new Blob(
+                ['postMessage(Intl.DateTimeFormat().resolvedOptions().locale)'], {type: 'text/javascript'})));
+            const worker = await new Promise(r => { w.onmessage = e => r(e.data); });
+            return { language: navigator.language, languages: [...navigator.languages],
+                     intl: Intl.DateTimeFormat().resolvedOptions().locale,
+                     number: (1234.5).toLocaleString(), worker };
+        }""")
+        doc = pg.context.new_cdp_session(pg).send("DOM.getDocument", {"depth": -1, "pierce": True})
+        buttons: list[str] = []
+
+        def walk(n: dict) -> None:
+            a = n.get("attributes") or []
+            attrs = dict(zip(a[::2], a[1::2]))
+            if n.get("nodeName") == "INPUT" and attrs.get("type") == "button":
+                buttons.append(attrs.get("value", ""))
+            for k in ("children", "shadowRoots"):
+                for c in n.get(k) or []:
+                    walk(c)
+
+        walk(doc["root"])
+        check(loc["language"] == "ja-JP" and loc["languages"][:2] == ["ja-JP", "ja"],
+              f"navigator.languages follow `languages` ({loc['languages']})")
+        check(ACCEPT_LANGUAGE and ACCEPT_LANGUAGE[-1].startswith("ja-JP,ja"),
+              f"Accept-Language follows `languages` ({ACCEPT_LANGUAGE[-1:]})")
+        check(loc["intl"] == "en-US" and loc["worker"] == "en-US" and loc["number"] == "1,234.5",
+              f"default Intl locale follows uiLocale, window and worker ({loc['intl']}, {loc['worker']}, {loc['number']})")
+        check(buttons == ["Choose File"], f"<input type=file> button label follows uiLocale ({buttons})")
         b.close()
 
         # --- permission prompts (ASK path stays pending) ------------------------

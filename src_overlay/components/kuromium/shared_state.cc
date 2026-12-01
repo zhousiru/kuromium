@@ -121,15 +121,6 @@ BrowserRegistry& GetRegistry() {
   return *registry;
 }
 
-std::string ExtractPrimaryLanguage(std::string_view languages) {
-  size_t comma = languages.find(',');
-  std::string_view first =
-      (comma == std::string_view::npos) ? languages : languages.substr(0, comma);
-  while (!first.empty() && first.front() == ' ') first.remove_prefix(1);
-  while (!first.empty() && first.back() == ' ') first.remove_suffix(1);
-  return first.empty() ? std::string("en-US") : std::string(first);
-}
-
 std::vector<std::string> SplitFeatures(const base::CommandLine& cmd,
                                        const char* sw) {
   if (!cmd.HasSwitch(sw)) return {};
@@ -330,20 +321,23 @@ void InitBrowserPersona(base::CommandLine* cmd) {
   KuromiumPersona persona =
       cmd ? BuildPersonaFromCommandLine(*cmd) : BuildDefaultPersona(77889911ULL);
 
-  // Set process TZ and primary locale on tick 0 so Browser + Zygote-forked
-  // Renderers/Workers inherit exact timezone and ICU/Intl locale coherence.
+  // Set process TZ and the application locale on tick 0 so Browser +
+  // Zygote-forked Renderers/Workers inherit exact timezone and ICU/Intl locale
+  // coherence. As in Chrome on Windows, the application locale (browser UI
+  // strings, default ICU/Intl locale) is the OS display language (uiLocale);
+  // `languages` only feeds navigator.languages and Accept-Language.
 #if BUILDFLAG(IS_POSIX)
   if (persona.enabled && !persona.Timezone().empty()) {
     std::string tz(persona.Timezone());
     setenv("TZ", tz.c_str(), 1);
     tzset();
   }
-  if (persona.enabled && !persona.Languages().empty()) {
-    std::string primary = ExtractPrimaryLanguage(persona.Languages());
+  if (persona.enabled && !persona.UiLocale().empty()) {
+    std::string ui_locale(persona.UiLocale());
     if (cmd && !cmd->HasSwitch("lang")) {
-      cmd->AppendSwitchASCII("lang", primary);
+      cmd->AppendSwitchASCII("lang", ui_locale);
     }
-    std::string posix_loc = primary;
+    std::string posix_loc = ui_locale;
     for (char& c : posix_loc) {
       if (c == '-') c = '_';
     }

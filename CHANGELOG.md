@@ -4,6 +4,14 @@ All notable changes to Kuromium are documented here. Detailed per-milestone upst
 
 ## [Unreleased]
 
+### Fixed
+- The application locale now follows `uiLocale` (the Windows display language) instead of the first
+  entry of `languages`, as in Chrome on Windows: browser UI strings (for example the
+  `<input type=file>` button) and the default `Intl`/ICU locale in windows and workers. With
+  `languages="ja-JP,ja,en-US,en"` and `uiLocale="en-US"` the button reads "Choose File" and
+  `Intl.DateTimeFormat().resolvedOptions().locale` is `en-US`; `navigator.languages` and
+  `Accept-Language` still follow `languages`. Without `uiLocale`, nothing changes.
+
 ### Changed
 - `strip_automation_lifecycle` / `stripAutomationLifecycle` now means real-Chrome tab lifecycle as a
   whole: besides dropping Playwright's lifecycle switches it ignores Playwright's focus emulation, so
