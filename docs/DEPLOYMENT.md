@@ -81,7 +81,30 @@ reCAPTCHA demo scores are recorded for context only: they follow IP reputation.
 ## 6. Tab lifecycle
 
 Playwright's lifecycle switches (no background throttling, no renderer backgrounding, no bfcache)
-are kept by default, because automation reliability depends on them. Pass
-`strip_automation_lifecycle=True` (`stripAutomationLifecycle` in TS) to get real Chrome's background
-throttling and bfcache, at the cost of timers being throttled in background tabs. Which tab is
-focused or visible is up to the caller.
+and its per-page focus emulation (every page stays visible and focused) are kept by default, because
+automation reliability depends on them. Pass `strip_automation_lifecycle=True`
+(`stripAutomationLifecycle` in TS) to get real Chrome's tab lifecycle: only the front tab of the
+identity's foreground window is visible and focused, background tabs get `blur`/`visibilitychange`,
+1 s timer alignment and, once loaded, intensive throttling after about a minute, and Chrome's own
+freezing. Each identity (BrowserContext) is its own desktop with one foreground window; for the
+usual setup, run one identity per browser process.
+
+Kuromium supplies the states; which tab is in front, and when, is up to the caller:
+
+- Switch tabs with `Target.activateTarget` (focus returns to wherever it was in that tab, like
+  Ctrl+Tab or a click on the tab) or `page.bringToFront()` (`Page.bringToFront`, which also focuses
+  the page). Act only on the front tab: Playwright actions that wait for animation frames do not
+  progress in a hidden tab.
+- `Kuromium.setWindowState` (`set_window_state` / `setWindowState`) on the window holding a tab
+  (`targetId`): `active`, `inactive` (another application in front, Chrome uncovered: `blur` only),
+  `occluded` (covered: `blur`, then hidden through native window occlusion), `minimized`. These are
+  desktop states: only the window's front tab changes, nothing is frozen. Activating a window by any path also uncovers and restores it; a
+  window restored from minimized does not refocus its page unless asked (`Page.bringToFront`).
+- `Kuromium.setFreezingVote` (`set_freezing_vote` / `setFreezingVote`): the vote Chrome casts for the
+  tabs of a collapsed tab group. Chrome freezes the tab only when its own policy allows it (hidden
+  for 5 minutes, not audible, no WebRTC, Web Locks, ...) and resumes it when it is shown.
+  `Kuromium.getTabLifecycle` reports `frozen` and Chrome's current `cannotFreezeReasons`.
+
+Windows Chrome stable does not freeze background tabs on its own on a desktop without a battery:
+outside collapsed tab groups, freezing needs Energy Saver (on battery at 20% or less by default) and
+a CPU-heavy background tab. Memory Saver, which discards rather than freezes, is off by default.

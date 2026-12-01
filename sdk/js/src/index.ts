@@ -65,6 +65,12 @@ export interface KuromiumLaunchOptions {
   bluetooth?: boolean;
   /** undefined = auto (user namespaces available). */
   sandbox?: boolean;
+  /**
+   * Real-Chrome tab lifecycle: drops Playwright's throttling/backgrounding/bfcache
+   * switches and ignores its per-page focus emulation, so background tabs are
+   * hidden, throttled and frozen by Chrome itself. Interact only with the front
+   * tab (`page.bringToFront()` first), as a person would.
+   */
   stripAutomationLifecycle?: boolean;
   /** Real Windows fonts directory (font mode "real"). */
   fontDir?: string;
@@ -388,6 +394,55 @@ export async function getPersona(cdpSession: CdpLike, scope?: string) {
 /** Only on a fresh (not yet navigated) context; root variables only. A persona is fixed once its context navigated. */
 export async function setPersona(cdpSession: CdpLike, overrides: Record<string, unknown>) {
   return cdpSession.send("Kuromium.setPersona", validateRootOverrides(overrides));
+}
+
+/** Desktop states of the browser window that holds a tab (Windows semantics). */
+export type WindowState = "active" | "inactive" | "occluded" | "minimized";
+
+export interface TabLifecycle {
+  /** Chromium's WebContents visibility: "occluded" pages are hidden to the page. */
+  visibility: "visible" | "hidden" | "occluded";
+  windowState?: WindowState;
+  /** Whether this tab carries a Kuromium.setFreezingVote vote. */
+  freezingVote: boolean;
+  /** Performance-manager lifecycle state is frozen. */
+  frozen?: boolean;
+  /** Chrome's reasons the page cannot be frozen right now (e.g. "visible", "recently visible"). */
+  cannotFreezeReasons?: string[];
+}
+
+/**
+ * Put the browser window holding a tab into a desktop state: "active" (foreground),
+ * "inactive" (another app in front, Chrome uncovered: blur only), "occluded"
+ * (covered: blur, then hidden), "minimized". Only the window's front tab is
+ * affected; nothing is frozen. `targetId` is any tab of the window (default: the
+ * page session's own tab); `Browser.getWindowForTarget` gives the window id.
+ */
+export async function setWindowState(
+  cdpSession: CdpLike,
+  state: WindowState,
+  targetId?: string,
+): Promise<TabLifecycle> {
+  return cdpSession.send("Kuromium.setWindowState", targetId ? { state, targetId } : { state });
+}
+
+/**
+ * Cast (or release) the freezing vote Chrome casts for tabs of a collapsed tab
+ * group. Chrome then freezes the tab once its own policy allows it (hidden for
+ * 5 minutes, not audible, no WebRTC/Web Locks/...), and unfreezes it whenever
+ * it becomes visible.
+ */
+export async function setFreezingVote(
+  cdpSession: CdpLike,
+  vote: boolean,
+  targetId?: string,
+): Promise<TabLifecycle> {
+  return cdpSession.send("Kuromium.setFreezingVote", targetId ? { vote, targetId } : { vote });
+}
+
+/** Browser-side lifecycle state of a tab, read without touching the page. */
+export async function getTabLifecycle(cdpSession: CdpLike, targetId?: string): Promise<TabLifecycle> {
+  return cdpSession.send("Kuromium.getTabLifecycle", targetId ? { targetId } : {});
 }
 
 /**

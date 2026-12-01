@@ -1,6 +1,7 @@
 // Copyright 2026 Kuromium Authors. All rights reserved.
 
 #include "components/kuromium/shared_state.h"
+#include "components/kuromium/tab_lifecycle.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -188,6 +189,9 @@ void ScrubSensitiveCommandLineSwitches(base::CommandLine* cmd,
     cmd->RemoveSwitch("use-webgpu-adapter");
   }
   if (persona.enabled && cmd->HasSwitch("kuromium-strip-automation-lifecycle")) {
+    // Real-Chrome tab lifecycle: also ignore per-page focus emulation
+    // (tab_lifecycle.h).
+    SetNativeTabLifecycleEnabled(true);
     cmd->RemoveSwitch("disable-back-forward-cache");
     cmd->RemoveSwitch("disable-background-timer-throttling");
     cmd->RemoveSwitch("disable-renderer-backgrounding");

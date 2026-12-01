@@ -2,6 +2,31 @@
 
 All notable changes to Kuromium are documented here. Detailed per-milestone upstream audits live in [docs/UPGRADE_LOG.md](docs/UPGRADE_LOG.md).
 
+## [Unreleased]
+
+### Changed
+- `strip_automation_lifecycle` / `stripAutomationLifecycle` now means real-Chrome tab lifecycle as a
+  whole: besides dropping Playwright's lifecycle switches it ignores Playwright's focus emulation, so
+  only the front tab of an identity's foreground window is visible and focused. Act on the front tab
+  only (Playwright actions that wait for animation frames do not progress in a hidden tab).
+- Headless: activating a minimized window restores it first, as desktop window managers do.
+
+### Added
+- **Real-Chrome tab lifecycle**: `strip_automation_lifecycle` / `stripAutomationLifecycle` now also
+  acknowledges Playwright's `Emulation.setFocusEmulationEnabled` without applying it. Chromium
+  implements focus emulation as a visible capturer, so every page stayed visible and focused, and
+  background tabs were never throttled or frozen. Visibility, focus and their event order now come
+  from the tab strip as on Windows Chrome (tab left: `blur`, `visibilitychange`; tab shown:
+  `visibilitychange`, then `focus` if it had focus).
+- With the option, each identity (BrowserContext) has one foreground window: activating a window
+  deactivates that identity's other windows and uncovers it; identities do not affect each other.
+  Minimizing a window forgets its page focus (Windows restores it without refocusing the page).
+- `Kuromium.setWindowState` (`active` / `inactive` / `occluded` / `minimized`, on the window holding
+  a tab) through native window activation, native window occlusion and minimize;
+  `Kuromium.setFreezingVote`, the
+  performance-manager vote Chrome casts for collapsed tab groups (Chrome's own freezing policy
+  decides); `Kuromium.getTabLifecycle`. SDK helpers in Python and TypeScript.
+
 ## [0.3.0] — 2026-11-30 (Chromium `158.0.8127.88`, Windows stable)
 
 Windows unified device model: one sampler, root-only overrides, and every Windows-observable

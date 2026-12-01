@@ -3,10 +3,14 @@
 from .cdp import (
     AsyncKuromiumCDP,
     KuromiumCDP,
+    WINDOW_STATES,
     get_persona,
     get_persona_async,
+    get_tab_lifecycle,
+    set_freezing_vote,
     set_persona,
     set_persona_async,
+    set_window_state,
 )
 from .fingerprint import PersonaProfile, generate_browserforge_persona
 from .geoip import GeoIPResult, resolve_geoip
@@ -52,6 +56,10 @@ __all__ = [
     "get_persona_async",
     "set_persona",
     "set_persona_async",
+    "WINDOW_STATES",
+    "set_window_state",
+    "set_freezing_vote",
+    "get_tab_lifecycle",
     "KuromiumServer",
     "PersonaProfile",
     "generate_browserforge_persona",

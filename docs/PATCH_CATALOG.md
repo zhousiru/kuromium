@@ -1,8 +1,8 @@
 # Kuromium Patch Series & Overlay Catalog (Chromium 158.0.8127.88)
 
-Kuromium keeps upstream diffs intentionally minimal: **18 atomic patches** in [`patches/series`](../patches/series) (17 in `chromium/src`, 1 in `v8`) backed by standalone C++ modules in [`src_overlay/components/kuromium/`](../src_overlay/components/kuromium/).
+Kuromium keeps upstream diffs intentionally minimal: **19 atomic patches** in [`patches/series`](../patches/series) (18 in `chromium/src`, 1 in `v8`) backed by standalone C++ modules in [`src_overlay/components/kuromium/`](../src_overlay/components/kuromium/).
 
-All 18 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with zero conflicts (`./scripts/kuromium.py patch`).
+All 19 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with zero conflicts (`./scripts/kuromium.py patch`).
 
 ---
 
@@ -20,11 +20,13 @@ All 18 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with
 | `speech_voices.h` / `speech_voices.cc` | Windows: display-language Narrator voices; like Chrome on Windows the first list has the 19 Google network voices and the OS voices follow 4–6 ms later (seeded); macOS registry |
 | `webrtc_policy.h` / `webrtc_policy.cc` | Honest STUN `srflx` IP substitution (never fabricates `srflx` from `host`/`.local`), IPv6 suppression under `ipv4_only`, `SanitizeRtcStatsIp()` for `pc.getStats()` |
 | `humanize.h` / `humanize.cc` | C++ Fitts's-law / Bézier trajectory & timing generator |
+| `tab_lifecycle.h` / `tab_lifecycle.cc` | Real-Chrome tab lifecycle switch (focus emulation acknowledged, not applied), `Kuromium.setWindowState` / `setFreezingVote` / `getTabLifecycle` |
+| `tab_lifecycle_browser.h` / `tab_lifecycle_browser.cc` (`:browser`) | Browser-side delegate: widget activation, native window occlusion, minimize, performance-manager `FreezingVote` and freeze eligibility; per-`BrowserContext` foreground-window tracker (one active window, uncover on activation, minimized windows forget page focus) |
 | `cdp_handler.h` / `cdp_handler.cc` | Custom CDP domain `Kuromium.getPersona`, root-only `Kuromium.setPersona` (rejected after the context's first navigation; `onRestore` removed), `Kuromium.human*` |
 
 ---
 
-## 2. Ordered Upstream Hook Patches (`patches/series`, 18 Patches)
+## 2. Ordered Upstream Hook Patches (`patches/series`, 19 Patches)
 
 | # | Patch File | Target Repo | Summary |
 |---:|---|---|---|
@@ -46,6 +48,7 @@ All 18 patches apply cleanly via `git am` from upstream tag `158.0.8127.88` with
 | 16 | `10-network-webrtc/0002-network-dns-ipv4-only.patch` | `chromium/src` | **Wave 7 Network**: Unified IPv4-only DNS (`net::DnsQueryType::A` AAAA suppression + IPv6 literal rejection) in `net/dns/host_resolver_manager.cc` |
 | 17 | `11-humanize-sdk/0001-cdp-kuromium-control-and-context-isolation.patch` | `chromium/src` | Custom `Kuromium.*` CDP command interceptor in `DevToolsSession` bound to per-`BrowserContext` shared-memory slot; `WebContentsImpl` main-frame commit sets the sticky first-navigation flag, `~BrowserContext` drops the context's slot |
 | 18 | `12-windows-coherence/0001-webgpu-bluetooth-webauthn-and-directwrite-font-metrics.patch` | `chromium/src` | Windows rules: WebGPU `bgra8unorm` canvas format, `navigator.bluetooth` availability/chooser from roots, WebAuthn per-platform capabilities (UVPAA, hybrid, passkey platform, conditional get, payment), Windows UA sheet (no `linux.css`), DirectWrite text metrics (`avgCharWidth` from `x`, subpixel positioning at any DSF, no Linux ascent/descent borrow) |
+| 19 | `13-tab-lifecycle/0001-native-tab-lifecycle.patch` | `chromium/src` | `DevToolsSession` routes tab lifecycle commands and drops focus emulation in real-lifecycle mode; headless Ozone restores a minimized window when it is activated; `ChromeBrowserMainExtraPartsViews` installs the tab lifecycle delegate |
 
 ---
 

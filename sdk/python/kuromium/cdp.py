@@ -36,6 +36,48 @@ async def set_persona_async(cdp_session: Any, **overrides: Any) -> dict[str, Any
     return await cdp_session.send("Kuromium.setPersona", validate_root_overrides(overrides))
 
 
+WINDOW_STATES = ("active", "inactive", "occluded", "minimized")
+
+
+def _lifecycle_params(target_id: str | None, **params: Any) -> dict[str, Any]:
+    if target_id:
+        params["targetId"] = target_id
+    return params
+
+
+def _window_state_params(state: str, target_id: str | None) -> dict[str, Any]:
+    if state not in WINDOW_STATES:
+        raise ValueError(f"state must be one of {WINDOW_STATES}")
+    return _lifecycle_params(target_id, state=state)
+
+
+def set_window_state(cdp_session: Any, state: str, *, target_id: str | None = None) -> dict[str, Any]:
+    """Put the browser window holding a tab into a desktop state.
+
+    "active" (foreground), "inactive" (another app in front, Chrome uncovered:
+    blur only), "occluded" (covered: blur, then hidden) or "minimized". Only the
+    window's front tab is affected; nothing is frozen. `target_id` is any tab of
+    the window (default: the page session's tab); Browser.getWindowForTarget
+    gives the window id.
+    """
+    return cdp_session.send("Kuromium.setWindowState", _window_state_params(state, target_id))
+
+
+def set_freezing_vote(cdp_session: Any, vote: bool, *, target_id: str | None = None) -> dict[str, Any]:
+    """Cast or release the freezing vote Chrome casts for tabs of a collapsed tab group.
+
+    Chrome freezes the tab once its own policy allows it (hidden for 5 minutes,
+    not audible, no WebRTC/Web Locks/...) and unfreezes it whenever it becomes visible.
+    """
+    return cdp_session.send("Kuromium.setFreezingVote", _lifecycle_params(target_id, vote=bool(vote)))
+
+
+def get_tab_lifecycle(cdp_session: Any, *, target_id: str | None = None) -> dict[str, Any]:
+    """Browser-side lifecycle state of a tab: visibility, window state, freezing
+    vote, frozen, cannot-freeze reasons."""
+    return cdp_session.send("Kuromium.getTabLifecycle", _lifecycle_params(target_id))
+
+
 class KuromiumCDP:
     """Ergonomic sync wrapper around a Playwright Page or CDPSession for Kuromium.* commands."""
 
@@ -50,6 +92,15 @@ class KuromiumCDP:
 
     def set_persona(self, **overrides: Any) -> dict[str, Any]:
         return set_persona(self.cdp, **overrides)
+
+    def set_window_state(self, state: str, *, target_id: str | None = None) -> dict[str, Any]:
+        return set_window_state(self.cdp, state, target_id=target_id)
+
+    def set_freezing_vote(self, vote: bool, *, target_id: str | None = None) -> dict[str, Any]:
+        return set_freezing_vote(self.cdp, vote, target_id=target_id)
+
+    def get_tab_lifecycle(self, *, target_id: str | None = None) -> dict[str, Any]:
+        return get_tab_lifecycle(self.cdp, target_id=target_id)
 
 
 class AsyncKuromiumCDP:
@@ -73,3 +124,14 @@ class AsyncKuromiumCDP:
 
     async def set_persona(self, **overrides: Any) -> dict[str, Any]:
         return await set_persona_async(await self._ensure_cdp(), **overrides)
+
+    async def set_window_state(self, state: str, *, target_id: str | None = None) -> dict[str, Any]:
+        return await (await self._ensure_cdp()).send(
+            "Kuromium.setWindowState", _window_state_params(state, target_id))
+
+    async def set_freezing_vote(self, vote: bool, *, target_id: str | None = None) -> dict[str, Any]:
+        return await (await self._ensure_cdp()).send(
+            "Kuromium.setFreezingVote", _lifecycle_params(target_id, vote=bool(vote)))
+
+    async def get_tab_lifecycle(self, *, target_id: str | None = None) -> dict[str, Any]:
+        return await (await self._ensure_cdp()).send("Kuromium.getTabLifecycle", _lifecycle_params(target_id))

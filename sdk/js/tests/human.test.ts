@@ -9,12 +9,15 @@ import {
   HumanEngine,
   IsolatedWorld,
   buildLaunchOptions,
+  getTabLifecycle,
   humanScroll,
   humanScrollPlan,
   humanTypePlan,
   launch,
   launchPersistentContext,
   resolveHumanConfig,
+  setFreezingVote,
+  setWindowState,
 } from "../src/index.ts";
 
 function createMockHarness(opts: { os?: string; initiallyInViewport?: boolean } = {}) {
@@ -372,4 +375,21 @@ test("launch options reject undeliverable roots and silent font_dir", () => {
   assert.ok(!buildLaunchOptions({ executablePath: "/x/kuromium" }).args.includes("--kuromium-strip-automation-lifecycle"));
   assert.ok(buildLaunchOptions({ executablePath: "/x/kuromium", stripAutomationLifecycle: true }).args
     .includes("--kuromium-strip-automation-lifecycle"));
+});
+
+test("tab lifecycle wrappers forward Kuromium.* commands", async () => {
+  const sent: Array<[string, unknown]> = [];
+  const cdp = { send: async (m: string, p: unknown) => (sent.push([m, p]), { visibility: "hidden", freezingVote: true }) };
+  await setWindowState(cdp, "occluded");
+  await setWindowState(cdp, "active", "T1");
+  await setFreezingVote(cdp, true, "T2");
+  await getTabLifecycle(cdp);
+  await getTabLifecycle(cdp, "T3");
+  assert.deepEqual(sent, [
+    ["Kuromium.setWindowState", { state: "occluded" }],
+    ["Kuromium.setWindowState", { state: "active", targetId: "T1" }],
+    ["Kuromium.setFreezingVote", { vote: true, targetId: "T2" }],
+    ["Kuromium.getTabLifecycle", {}],
+    ["Kuromium.getTabLifecycle", { targetId: "T3" }],
+  ]);
 });

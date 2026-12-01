@@ -11,7 +11,7 @@
 
 **Out of scope (do not add or implement):**
 - CAPTCHA solving: answering challenge content (image/puzzle/text/audio selection, solver services, token harvesting or reuse), and automated scripts against commercial production sites. Ordinary interaction every visitor performs (e.g. one click on a checkbox challenge) is a browser-capability measurement and is in scope on demo pages, sites you control, or non-commercial personal sites at low volume.
-- Agent/operator-layer policy or choreography. Kuromium is a low-level browser runtime; tab lifecycle, focus/visibility management, and how automation drives the browser belong to the caller.
+- Agent/operator-layer policy or choreography. Kuromium is a low-level browser runtime: it makes the browser produce real-Chrome tab and window states natively (visibility, focus, throttling, freezing; `Kuromium.setWindowState` / `setFreezingVote`), but which tab is in front, when a window is covered or a tab collapsed, and how automation drives the browser belong to the caller.
 
 ## Architecture Rules
 

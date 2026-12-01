@@ -251,6 +251,26 @@ invariants:
       strip_automation_lifecycle / --kuromium-strip-automation-lifecycle opts into real-Chrome
       tab lifecycle.
 
+  - id: native-tab-lifecycle
+    status: enforced
+    guard: tests/verify_windows_coherence.py::tab_lifecycle
+    rule: >-
+      With strip_automation_lifecycle, Emulation.setFocusEmulationEnabled is acknowledged but not
+      applied (it is a visible capturer that keeps every page visible and focused), so tab
+      visibility, focus and their event order come from the browser's own tab strip as on Windows
+      Chrome: the tab left gets blur then visibilitychange(hidden); the tab shown gets
+      visibilitychange(visible), then focus if it had focus before. Each BrowserContext has one
+      foreground window (identities do not affect each other). Kuromium.setWindowState (on the window
+      holding a tab) drives the native paths: inactive = blur
+      only, occluded = blur then hidden (native window occlusion), minimized = hidden, active = focus
+      then visible; activating a window by any path uncovers and restores it, and a window restored
+      from minimized does not refocus its page unless Page.bringToFront asks. Background throttling
+      (1 s alignment, 1 min intensive throttling of loaded pages) and freezing are Chrome's own;
+      Kuromium.setFreezingVote casts the performance-manager vote Chrome uses for collapsed tab
+      groups, so a tab freezes only after Chrome's own eligibility (hidden 5 min, not audible, no
+      WebRTC/Web Locks/...) and resumes when shown. Without the option, Playwright's focus emulation
+      keeps every page visible (automation default).
+
   - id: stable-channel-version
     status: enforced
     guard: scripts/kuromium.py::check_stable_channel

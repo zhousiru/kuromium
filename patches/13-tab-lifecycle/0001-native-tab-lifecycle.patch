@@ -1,0 +1,116 @@
+From 768f1a2d5ced9f275c276e9b1862dac45ead4923 Mon Sep 17 00:00:00 2001
+From: Kuromium Builder <builder@kuromium.local>
+Date: Tue, 1 Dec 2026 12:53:12 +0800
+Subject: [PATCH] Add native tab lifecycle hooks: drop focus emulation in
+ real-lifecycle mode, tab lifecycle CDP commands, restore minimized headless
+ windows on activation
+
+---
+ chrome/browser/ui/views/BUILD.gn              |  1 +
+ .../chrome_browser_main_extra_parts_views.cc  |  2 ++
+ content/browser/devtools/devtools_session.cc  | 22 ++++++++++++++++++-
+ ui/ozone/platform/headless/headless_window.cc |  9 ++++++++
+ 4 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/views/BUILD.gn b/chrome/browser/ui/views/BUILD.gn
+index ccf57b0555..91fa850e9f 100644
+--- a/chrome/browser/ui/views/BUILD.gn
++++ b/chrome/browser/ui/views/BUILD.gn
+@@ -1305,6 +1305,7 @@ source_set("chrome_browser_main_extra_parts_views") {
+     "//chrome/browser/ui/views/relaunch_notification",
+     "//chrome/common:constants",
+     "//components/constrained_window",
++    "//components/kuromium:browser",
+     "//components/infobars/core",
+     "//components/media_router/browser",
+     "//components/strings:components_strings",
+diff --git a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+index 28391f6495..3b15c6dfb3 100644
+--- a/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
++++ b/chrome/browser/ui/views/chrome_browser_main_extra_parts_views.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/common/chrome_paths.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/constrained_window/constrained_window_views.h"
++#include "components/kuromium/tab_lifecycle_browser.h"
+ #include "components/infobars/core/infobar_delegate.h"
+ #include "components/media_router/browser/media_router_dialog_controller.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -116,6 +117,7 @@ void ChromeBrowserMainExtraPartsViews::PreCreateThreads() {
+ }
+ 
+ void ChromeBrowserMainExtraPartsViews::PreProfileInit() {
++  kuromium::InstallBrowserTabLifecycleDelegate();
+   infobars::RegisterPreProfileInitInfoBars();
+   if (ui_devtools::UiDevToolsServer::IsUiDevToolsEnabled(
+           ui_devtools::switches::kEnableUiDevTools)) {
+diff --git a/content/browser/devtools/devtools_session.cc b/content/browser/devtools/devtools_session.cc
+index e9b31a6fc6..8b11500250 100644
+--- a/content/browser/devtools/devtools_session.cc
++++ b/content/browser/devtools/devtools_session.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "content/browser/devtools/devtools_session.h"
+ #include "components/kuromium/cdp_handler.h"
++#include "components/kuromium/tab_lifecycle.h"
++#include "content/public/browser/web_contents.h"
+ 
+ #include <utility>
+ #include <vector>
+@@ -384,6 +386,11 @@ void DevToolsSession::DispatchProtocolMessageInternal(
+     std::string_view method_sv(
+         reinterpret_cast<const char*>(dispatchable.Method().data()),
+         dispatchable.Method().size());
++    if (kuromium::ShouldSwallowCdpMethod(method_sv)) {
++      DispatchProtocolMessageToClient(
++          crdtp::CreateResponse(dispatchable.CallId(), nullptr)->Serialize());
++      return;
++    }
+     if (method_sv.rfind("Kuromium.", 0) == 0) {
+       std::string json_in;
+       if (crdtp::json::ConvertCBORToJSON(crdtp::SpanFrom(message), &json_in).ok()) {
+@@ -391,7 +398,20 @@ void DevToolsSession::DispatchProtocolMessageInternal(
+             agent_host_ ? agent_host_->GetBrowserContext() : nullptr;
+         const void* ctx_key = ctx;
+         std::string json_resp;
+-        if (kuromium::MaybeHandleCdpJsonCommand(json_in, ctx_key, &json_resp)) {
++        auto resolve = [&](std::string_view target_id) -> void* {
++          scoped_refptr<DevToolsAgentHost> host =
++              target_id.empty()
++                  ? scoped_refptr<DevToolsAgentHost>(agent_host_.get())
++                  : DevToolsAgentHost::GetForId(std::string(target_id));
++          WebContents* wc = host ? host->GetWebContents() : nullptr;
++          if (wc && ctx && wc->GetBrowserContext() != ctx) {
++            return nullptr;
++          }
++          return wc;
++        };
++        if (kuromium::MaybeHandleTabLifecycleCommand(json_in, resolve,
++                                                     &json_resp) ||
++            kuromium::MaybeHandleCdpJsonCommand(json_in, ctx_key, &json_resp)) {
+           std::vector<uint8_t> cbor_resp;
+           if (crdtp::json::ConvertJSONToCBOR(crdtp::SpanFrom(json_resp), &cbor_resp).ok()) {
+             DispatchProtocolMessageToClient(std::move(cbor_resp));
+diff --git a/ui/ozone/platform/headless/headless_window.cc b/ui/ozone/platform/headless/headless_window.cc
+index a0061fa169..9225d4c88b 100644
+--- a/ui/ozone/platform/headless/headless_window.cc
++++ b/ui/ozone/platform/headless/headless_window.cc
+@@ -170,6 +170,15 @@ PlatformWindowState HeadlessWindow::GetPlatformWindowState() const {
+ }
+ 
+ void HeadlessWindow::Activate() {
++  // Activating a minimized window restores it first, as desktop window
++  // managers do (e.g. HWNDMessageHandler::Activate on Windows).
++  if (window_state_ == PlatformWindowState::kMinimized) {
++    auto weak_ptr = GetWeakPtr();
++    Restore();
++    if (!weak_ptr) {
++      return;
++    }
++  }
+   if (activation_state_ != ActivationState::kActive) {
+     activation_state_ = ActivationState::kActive;
+     delegate_->OnActivationChanged(/*active=*/true);
+-- 
+2.55.0
+

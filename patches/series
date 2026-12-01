@@ -18,3 +18,4 @@ v8:02-cdp-stealth/0002-v8-inspector-runtime-stealth.patch
 10-network-webrtc/0002-network-dns-ipv4-only.patch
 11-humanize-sdk/0001-cdp-kuromium-control-and-context-isolation.patch
 12-windows-coherence/0001-webgpu-bluetooth-webauthn-and-directwrite-font-metrics.patch
+13-tab-lifecycle/0001-native-tab-lifecycle.patch

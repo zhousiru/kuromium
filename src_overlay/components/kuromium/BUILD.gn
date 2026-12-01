@@ -23,6 +23,8 @@ component("kuromium") {
     "shared_state.h",
     "speech_voices.cc",
     "speech_voices.h",
+    "tab_lifecycle.cc",
+    "tab_lifecycle.h",
     "webrtc_policy.cc",
     "webrtc_policy.h",
     "windows_catalog.cc",
@@ -33,5 +35,25 @@ component("kuromium") {
 
   public_deps = [
     "//base",
+  ]
+}
+
+# Browser-process TabLifecycleDelegate (windows, native occlusion, freezing
+# votes). Depends on content/views/performance_manager, so it is kept out of
+# the base-only component that renderers link.
+source_set("browser") {
+  visibility = [ "*" ]
+  sources = [
+    "tab_lifecycle_browser.cc",
+    "tab_lifecycle_browser.h",
+  ]
+  deps = [
+    ":kuromium",
+    "//base",
+    "//components/performance_manager",
+    "//content/public/browser",
+    "//skia",
+    "//ui/aura",
+    "//ui/views",
   ]
 }

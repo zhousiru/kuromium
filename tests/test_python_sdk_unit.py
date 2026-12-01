@@ -104,6 +104,28 @@ class PythonSdkUnitTest(unittest.TestCase):
 
         asyncio.run(run_async())
 
+    def test_tab_lifecycle_wrappers(self) -> None:
+        cdp = _FakeSyncCDP()
+        k = kuromium.KuromiumCDP(cdp)
+        k.set_window_state("occluded")
+        k.set_freezing_vote(True, target_id="T2")
+        kuromium.get_tab_lifecycle(cdp, target_id="T3")
+        self.assertEqual(cdp.calls, [
+            ("Kuromium.setWindowState", {"state": "occluded"}),
+            ("Kuromium.setFreezingVote", {"vote": True, "targetId": "T2"}),
+            ("Kuromium.getTabLifecycle", {"targetId": "T3"}),
+        ])
+        with self.assertRaises(ValueError):
+            k.set_window_state("hidden")
+        acdp = _FakeAsyncCDP()
+        ak = kuromium.AsyncKuromiumCDP(acdp)
+        asyncio.run(ak.set_window_state("minimized", target_id="T1"))
+        asyncio.run(ak.get_tab_lifecycle())
+        self.assertEqual(acdp.calls, [
+            ("Kuromium.setWindowState", {"state": "minimized", "targetId": "T1"}),
+            ("Kuromium.getTabLifecycle", {}),
+        ])
+
     def test_stealth_screenshot_sync_and_async(self) -> None:
         sp = _FakeSyncPage()
         self.assertEqual(kuromium.stealth_screenshot(sp, full_page=True), b"png")

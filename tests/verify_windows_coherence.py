@@ -397,6 +397,129 @@ def main() -> int:
                   "(Playwright lifecycle switches kept by default)")
             b.close()
 
+        # --- tab lifecycle (strip_automation_lifecycle: no focus emulation) --
+        rec = """() => { window.__ev = []; const log = (e) => window.__ev.push(
+            e.type + (e.type === 'visibilitychange' ? ':' + document.visibilityState : ''));
+            for (const k of ['visibilitychange', 'freeze', 'resume']) document.addEventListener(k, log);
+            for (const k of ['focus', 'blur']) window.addEventListener(k, log); }"""
+        state = "() => [document.visibilityState, document.hasFocus()]"
+        take = "() => window.__ev.splice(0)"
+        for strip in (False, True):
+            b = kuromium.launch(p, executable_path=args.binary, headless=True, os_name="windows",
+                                seed=556, strip_automation_lifecycle=strip)
+            ctx = b.new_context()
+            ta, tb = ctx.new_page(), ctx.new_page()
+            for t in (ta, tb):
+                t.goto(url + "?t")
+                t.evaluate(rec)
+            ta.bring_to_front()
+            ta.wait_for_timeout(300)
+            ta.evaluate(take), tb.evaluate(take)
+            tb.bring_to_front()
+            tb.wait_for_timeout(500)
+            sa, sb = ta.evaluate(state), tb.evaluate(state)
+            if not strip:
+                check(sa == ["visible", True],
+                      f"default: Playwright focus emulation keeps a background tab visible+focused ({sa})")
+                b.close()
+                continue
+            check(sa == ["hidden", False] and sb == ["visible", True],
+                  f"background tab hidden/unfocused, front tab visible/focused ({sa}, {sb})")
+            ea, eb = ta.evaluate(take), tb.evaluate(take)
+            check(ea == ["blur", "visibilitychange:hidden"],
+                  f"tab left: blur then visibilitychange(hidden) ({ea})")
+            check(eb[:1] == ["visibilitychange:visible"] and eb.count("focus") >= 1,
+                  f"tab shown: visibilitychange(visible) then focus ({eb})")
+            cdp = ctx.new_cdp_session(tb)
+            for ws, want, ev_want in (("inactive", ["visible", False], ["blur"]),
+                                      ("active", ["visible", True], ["focus"]),
+                                      ("occluded", ["hidden", False], ["blur", "visibilitychange:hidden"]),
+                                      ("active", ["visible", True], ["focus", "visibilitychange:visible"]),
+                                      ("minimized", ["hidden", False], ["blur", "visibilitychange:hidden"]),
+                                      # restored from the taskbar: active, page not refocused
+                                      ("active", ["visible", False], ["visibilitychange:visible"])):
+                info = cdp.send("Kuromium.setWindowState", {"state": ws})
+                tb.wait_for_timeout(400)
+                got, evs = tb.evaluate(state), tb.evaluate(take)
+                check(got == want and info.get("windowState") == ws and (ev_want is None or evs == ev_want),
+                      f"setWindowState {ws}: {got} {evs} windowState={info.get('windowState')}")
+            # activating a window from any path uncovers it / restores it (Windows)
+            cdp.send("Kuromium.setWindowState", {"state": "occluded"})
+            tb.wait_for_timeout(300)
+            tb.bring_to_front()
+            tb.wait_for_timeout(400)
+            got = tb.evaluate(state)
+            check(got == ["visible", True], f"bringToFront uncovers an occluded window ({got})")
+            info_b = cdp.send("Target.getTargetInfo")["targetInfo"]
+            bcdp = b.new_browser_cdp_session()
+            for how, want in (("Page.bringToFront", ["visible", True]),
+                              ("Target.activateTarget", ["visible", False])):
+                cdp.send("Kuromium.setWindowState", {"state": "minimized"})
+                tb.wait_for_timeout(300)
+                if how == "Page.bringToFront":
+                    tb.bring_to_front()
+                else:
+                    bcdp.send("Target.activateTarget", {"targetId": info_b["targetId"]})
+                tb.wait_for_timeout(400)
+                got = tb.evaluate(state)
+                wstate = bcdp.send("Browser.getWindowForTarget",
+                                   {"targetId": info_b["targetId"]})["bounds"]["windowState"]
+                check(got == want and wstate != "minimized",
+                      f"{how} restores a minimized window ({got}, {wstate}; only bringToFront refocuses)")
+            # a browser-level session addresses a window through any of its tabs
+            info = bcdp.send("Kuromium.setWindowState", {"state": "inactive", "targetId": info_b["targetId"]})
+            tb.wait_for_timeout(300)
+            check(info.get("windowState") == "inactive" and tb.evaluate(state) == ["visible", False],
+                  f"setWindowState by targetId on a browser session ({info})")
+            tb.bring_to_front()  # focus the page again, like a click into it
+            # one foreground window per identity: a new window deactivates the previous one
+            w2 = bcdp.send("Target.createTarget", {"url": url + "?w2", "newWindow": True,
+                                                   "browserContextId": info_b["browserContextId"]})
+            tb.wait_for_timeout(800)
+            w2page = next(pg for pg in ctx.pages if pg.url.endswith("?w2"))
+            got_b, got_w2 = tb.evaluate(state), w2page.evaluate(state)
+            check(got_b == ["visible", False] and got_w2 == ["visible", True],
+                  f"second window active, first window inactive but uncovered ({got_b}, {got_w2})")
+            bcdp.send("Kuromium.setWindowState", {"state": "active", "targetId": info_b["targetId"]})
+            tb.wait_for_timeout(400)
+            got_b, got_w2 = tb.evaluate(state), w2page.evaluate(state)
+            check(got_b == ["visible", True] and got_w2 == ["visible", False],
+                  f"setWindowState active over a browser session targetId ({got_b}, {got_w2})")
+            w2page.close()
+            # another identity (BrowserContext) is another desktop: its window does not blur ours
+            ctx2 = b.new_context()
+            other = ctx2.new_page()
+            other.goto(url + "?other")
+            other.bring_to_front()
+            tb.wait_for_timeout(500)
+            got_b, got_o = tb.evaluate(state), other.evaluate(state)
+            check(got_b == ["visible", True] and got_o == ["visible", True],
+                  f"windows of different contexts do not deactivate each other ({got_b}, {got_o})")
+            ctx2.close()
+            tb.evaluate(take)
+            # freezing: Chrome's vote path waits out the 5 min "recently visible" protection
+            cdpa = ctx.new_cdp_session(ta)
+            tb.bring_to_front()
+            info = cdpa.send("Kuromium.setFreezingVote", {"vote": True})
+            check(info.get("freezingVote") is True and info.get("frozen") is False
+                  and "recently visible" in info.get("cannotFreezeReasons", []),
+                  f"freezing vote on a just-hidden tab waits for Chrome's policy ({info})")
+            info = cdpa.send("Kuromium.setFreezingVote", {"vote": False})
+            check(info.get("freezingVote") is False, f"freezing vote released ({info})")
+            # an explicitly frozen background tab resumes when shown, as in Chrome
+            ta.evaluate(take)
+            cdpa.send("Page.setWebLifecycleState", {"state": "frozen"})
+            tb.wait_for_timeout(300)
+            ta.bring_to_front()
+            ta.wait_for_timeout(500)
+            ea = ta.evaluate(take)
+            # focus and the lifecycle update travel on different pipes (as upstream), so
+            # only the lifecycle order is fixed: resume, then visibilitychange(visible)
+            check(ea[:1] == ["freeze"] and "resume" in ea and "visibilitychange:visible" in ea
+                  and ea.index("resume") < ea.index("visibilitychange:visible"),
+                  f"frozen background tab resumes on activation ({ea})")
+            b.close()
+
     srv.shutdown()
     print(json.dumps({"failures": failures}, indent=1))
     print(f"TOTAL FAILURES: {len(failures)}")
