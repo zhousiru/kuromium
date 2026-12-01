@@ -10,7 +10,7 @@
 - Maintaining the Python (`sdk/python/`) and TypeScript (`sdk/js/`) Playwright/CDP SDKs, build tooling (`scripts/`), local verification suites (`tests/`), and read-only coherence diagnostics on self-hosted/owned test sites or public diagnostic pages.
 
 **Out of scope (do not add or implement):**
-- CAPTCHA solving: answering challenge content (image/puzzle/text/audio selection, solver services, token harvesting or reuse), and automated scripts against commercial production sites. Ordinary interaction every visitor performs (e.g. one click on a checkbox challenge) is a browser-capability measurement and is in scope on demo pages, sites you control, or non-commercial personal sites at low volume.
+- CAPTCHA solving: answering challenge content (image/puzzle/text/audio selection), solver services, token harvesting or reuse, and challenge grinding (retry loops, many identities cycling through one site's challenges). Ordinary interaction every visitor performs is not solving: one human-like click on a checkbox challenge (e.g. Cloudflare Turnstile) in the operator's own session, at personal volume, is in scope on any site. The vendor still decides from the browser it sees; nothing is answered or replayed.
 - Agent/operator-layer policy or choreography. Kuromium is a low-level browser runtime: it makes the browser produce real-Chrome tab and window states natively (visibility, focus, throttling, freezing; `Kuromium.setWindowState` / `setFreezingVote`), but which tab is in front, when a window is covered or a tab collapsed, and how automation drives the browser belong to the caller.
 
 ## Architecture Rules
